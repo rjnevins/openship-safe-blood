@@ -27,3 +27,13 @@
 - **Retained rollback.** Successful/recorded deployments retain their command/revision; rollback re-runs or restores the retained release, and a failed rollback leaves the current active deployment intact.
 - **Plain local state.** App register is JSON at `~/.local/share/openship-safe/apps.json` (or `--state`), written atomically through Blood's `std.sys.write_text`.
 - **Health/logs are observable.** Health uses system `curl` with bounded timeout and records HTTP status; logs show stored deployment stdout/stderr capped at 8,000 bytes.
+
+## Verification of OpenShip Safe
+
+- `blood check`: ok.
+- `blood test`: 40 tests passed (core, store, CLI).
+- `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
+- `blood build openship.cli.main -o ./openship-safe`: built successfully.
+- Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.
+- Source-only strict RepoBeagle scan at revision `62b40b5`: GREEN, 0 critical/high findings, 5.6% language-aware coverage (Blood extension unsupported). Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json`.
+- Full OpenShip Graphify graph saved at `~/.local/share/pal-app-audits/openship-v2.1.2-graph.json`; stats at `openship-v2.1.2-graph-stats.json`.
