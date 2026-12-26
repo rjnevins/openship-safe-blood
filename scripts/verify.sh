@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-0.0.24}"
 echo "== check =="
 blood check
 echo "== test =="

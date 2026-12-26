@@ -3,7 +3,7 @@ namespace openship.cli
 
 pub layer DeployFailProcess: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output {
-        std.sys.Output { status: std.sys.Exit.Code { code: 7u8 }, stdout: "partial".clone(), stderr: "boom".clone(), timed_out: false, elapsed_ms: 3u64 }
+        std.sys.Output { status: .Code { code: 7u8 }, stdout: "partial".clone(), stderr: "boom".clone(), timed_out: false, elapsed_ms: 3u64 }
     }
     fn exit(code: u8) { () }
     fn ignore_sigpipe() { () }
@@ -14,7 +14,7 @@ pub layer DeployFailProcess: std.sys.Process {
 
 pub layer CurlOkProcess: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output {
-        std.sys.Output { status: std.sys.Exit.Code { code: 0u8 }, stdout: "200".clone(), stderr: "".clone(), timed_out: false, elapsed_ms: 3u64 }
+        std.sys.Output { status: .Code { code: 0u8 }, stdout: "200".clone(), stderr: "".clone(), timed_out: false, elapsed_ms: 3u64 }
     }
     fn exit(code: u8) { () }
     fn ignore_sigpipe() { () }
@@ -25,7 +25,7 @@ pub layer CurlOkProcess: std.sys.Process {
 
 pub layer HostFailProcess: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output {
-        std.sys.Output { status: std.sys.Exit.Code { code: 1u8 }, stdout: "".clone(), stderr: "host key mismatch".clone(), timed_out: false, elapsed_ms: 3u64 }
+        std.sys.Output { status: .Code { code: 1u8 }, stdout: "".clone(), stderr: "host key mismatch".clone(), timed_out: false, elapsed_ms: 3u64 }
     }
     fn exit(code: u8) { () }
     fn ignore_sigpipe() { () }
@@ -34,7 +34,7 @@ pub layer HostFailProcess: std.sys.Process {
     fn self_path() -> str fails { std.sys.IoError } { "fake" }
 }
 
-fn expect_ok(argv: Vec<str>) -> (u8, str)
+priv fn expect_ok(argv: Vec<str>) -> (u8, str)
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env }
     fails { CliError } {
     match run_cli(argv) {
@@ -43,7 +43,7 @@ fn expect_ok(argv: Vec<str>) -> (u8, str)
     }
 }
 
-fn base_register_args() -> Vec<str> {
+priv fn base_register_args() -> Vec<str> {
     [
         "app", "register", "finhub-rust",
         "--name", "FinHub (Rust)",
@@ -56,7 +56,7 @@ fn base_register_args() -> Vec<str> {
     ]
 }
 
-fn review_green_args() -> Vec<str> {
+priv fn review_green_args() -> Vec<str> {
     [
         "app", "review", "finhub-rust",
         "--date", "2026-12-22",
@@ -98,7 +98,7 @@ test "review records verdict and computes next review date" {
         assert pair.0 == EXIT_DONE
         let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
         let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
-        assert app.last_review_verdict is .Some(openship.core.Verdict.Green)
+        assert app.last_review_verdict is .Some(.Green)
         assert app.last_review_revision == "e124343a2e737d1363f42a3bee4fb1aa1ee99abc"
         assert app.next_review_date == "2027-01-21"
     }
@@ -147,7 +147,7 @@ test "deploy is blocked when no review exists" {
             "--record-only",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
     }
 }
 
@@ -167,7 +167,7 @@ test "deploy is blocked by amber review" {
             "--record-only",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
     }
 }
 
@@ -181,7 +181,7 @@ test "deploy is blocked by revision mismatch" {
             "--record-only",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
     }
 }
 
@@ -304,7 +304,7 @@ test "host verify fails closed when trust file is missing" {
             "--trust-file", "/trust/known_hosts",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
     }
 }
 
@@ -319,14 +319,14 @@ test "host verify fails closed on host key mismatch" {
             "--trust-file", "/trust/known_hosts",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
     }
 }
 
 test "unknown option returns usage error" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
         let res: std.Result<(u8, str), CliError> = run_cli(["app", "list", "--bogus"])
-        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
     }
 }
 
@@ -348,7 +348,7 @@ test "json emit writes command output" {
 
 test "json error emit escapes message" {
     provide { std.sys.Stdio.Capture } {
-        let code: u8 = emit_result(.Err(CliError.Usage { message: "bad \"quote\"" }), true)?
+        let code: u8 = emit_result(.Err(.Usage { message: "bad \"quote\"" }), true)?
         assert code == EXIT_USAGE
         let text: str = std.sys.Stdio.Capture.stdout_text()?
         assert text.contains(r#""ok":false"#)
@@ -367,7 +367,7 @@ test "host verify rejects option-injection host and user" {
             "--trust-file", "/trust/known_hosts",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
         let res2: std.Result<(u8, str), CliError> = run_cli([
             "host", "verify",
             "--host", "server.example.test",
@@ -375,7 +375,7 @@ test "host verify rejects option-injection host and user" {
             "--trust-file", "/trust/known_hosts",
             "--state", "/state/apps.json",
         ])
-        assert match res2 { .Err(CliError.Usage { .. }) => true, _ => false }
+        assert match res2 { .Err(.Usage { .. }) => true, _ => false }
     }
 }
 
@@ -394,7 +394,7 @@ test "review rejects too many findings" {
             args.push("finding")
         }
         let res: std.Result<(u8, str), CliError> = run_cli(args)
-        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
     }
 }
 
@@ -410,7 +410,7 @@ test "deploy rejects shell interpreter program" {
             "--arg", "id",
             "--state", "/state/apps.json",
         ])
-        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
     }
 }
 

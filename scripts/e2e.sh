@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-0.0.24}"
 bin=./openship-safe
 state=$(mktemp -d /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-e2e.XXXXXX)/apps.json
 rev=e124343a2e737d1363f42a3bee4fb1aa1ee99abc

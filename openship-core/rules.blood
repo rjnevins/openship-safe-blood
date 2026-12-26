@@ -33,10 +33,10 @@ pub fn Verdict.label(v: Verdict) -> str {
 
 pub fn Verdict.parse(text: str) -> std.Result<Verdict, CoreError> {
     let t: str = std.text.lower(text.trim())
-    if t == "green" { .Ok(Verdict.Green) }
-    else if t == "amber" { .Ok(Verdict.Amber) }
-    else if t == "red" { .Ok(Verdict.Red) }
-    else { .Err(CoreError.InvalidVerdict { message: "Verdict must be green, amber, or red." }) }
+    if t == "green" { .Ok(.Green) }
+    else if t == "amber" { .Ok(.Amber) }
+    else if t == "red" { .Ok(.Red) }
+    else { .Err(.InvalidVerdict { message: "Verdict must be green, amber, or red." }) }
 }
 
 pub fn AppStatus.label(s: AppStatus) -> str {
@@ -49,28 +49,28 @@ pub fn AppStatus.label(s: AppStatus) -> str {
 
 pub fn AppStatus.parse(text: str) -> std.Result<AppStatus, CoreError> {
     let t: str = std.text.lower(text.trim())
-    if t == "active" { .Ok(AppStatus.Active) }
-    else if t == "paused" { .Ok(AppStatus.Paused) }
-    else if t == "retired" { .Ok(AppStatus.Retired) }
-    else { .Err(CoreError.InvalidManifest { message: "Status must be active, paused, or retired." }) }
+    if t == "active" { .Ok(.Active) }
+    else if t == "paused" { .Ok(.Paused) }
+    else if t == "retired" { .Ok(.Retired) }
+    else { .Err(.InvalidManifest { message: "Status must be active, paused, or retired." }) }
 }
 
-fn valid_id_char(b: u8) -> bool {
+priv fn valid_id_char(b: u8) -> bool {
     std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.'
 }
 
 pub fn validate_id(id: str) -> std.Result<(), CoreError> {
     let t: str = id.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidId { message: "App id must not be empty." })
+        return .Err(.InvalidId { message: "App id must not be empty." })
     }
     if t.len() > MAX_ID {
-        return .Err(CoreError.InvalidId { message: "App id is longer than ${MAX_ID} bytes." })
+        return .Err(.InvalidId { message: "App id is longer than ${MAX_ID} bytes." })
     }
     for i in 0..t.len() {
         let b: u8 = std.text.byte(t, i)
         if !valid_id_char(b) {
-            return .Err(CoreError.InvalidId { message: "App id may contain only ASCII letters, digits, '-', '_', and '.'." })
+            return .Err(.InvalidId { message: "App id may contain only ASCII letters, digits, '-', '_', and '.'." })
         }
     }
     .Ok(())
@@ -79,10 +79,10 @@ pub fn validate_id(id: str) -> std.Result<(), CoreError> {
 pub fn validate_name(name: str) -> std.Result<(), CoreError> {
     let t: str = name.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidName { message: "App name must not be empty." })
+        return .Err(.InvalidName { message: "App name must not be empty." })
     }
     if t.len() > MAX_NAME {
-        return .Err(CoreError.InvalidName { message: "App name is longer than ${MAX_NAME} bytes." })
+        return .Err(.InvalidName { message: "App name is longer than ${MAX_NAME} bytes." })
     }
     .Ok(())
 }
@@ -90,10 +90,10 @@ pub fn validate_name(name: str) -> std.Result<(), CoreError> {
 pub fn validate_language(language: str) -> std.Result<(), CoreError> {
     let t: str = language.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidLanguage { message: "Language must not be empty." })
+        return .Err(.InvalidLanguage { message: "Language must not be empty." })
     }
     if t.len() > MAX_NAME {
-        return .Err(CoreError.InvalidLanguage { message: "Language is longer than ${MAX_NAME} bytes." })
+        return .Err(.InvalidLanguage { message: "Language is longer than ${MAX_NAME} bytes." })
     }
     .Ok(())
 }
@@ -101,20 +101,20 @@ pub fn validate_language(language: str) -> std.Result<(), CoreError> {
 pub fn validate_path(path: str) -> std.Result<(), CoreError> {
     let t: str = path.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidPath { message: "Source path must not be empty." })
+        return .Err(.InvalidPath { message: "Source path must not be empty." })
     }
     if t.len() > MAX_PATH {
-        return .Err(CoreError.InvalidPath { message: "Source path is longer than ${MAX_PATH} bytes." })
+        return .Err(.InvalidPath { message: "Source path is longer than ${MAX_PATH} bytes." })
     }
     if !t.starts_with("/") {
-        return .Err(CoreError.InvalidPath { message: "Source path must be absolute." })
+        return .Err(.InvalidPath { message: "Source path must be absolute." })
     }
     if t.contains("\0") {
-        return .Err(CoreError.InvalidPath { message: "Source path must not contain a NUL byte." })
+        return .Err(.InvalidPath { message: "Source path must not contain a NUL byte." })
     }
     for seg in t.split("/") {
         if seg == ".." {
-            return .Err(CoreError.InvalidPath { message: "Source path must not contain a '..' traversal segment." })
+            return .Err(.InvalidPath { message: "Source path must not contain a '..' traversal segment." })
         }
     }
     .Ok(())
@@ -123,15 +123,15 @@ pub fn validate_path(path: str) -> std.Result<(), CoreError> {
 pub fn validate_revision(revision: str) -> std.Result<(), CoreError> {
     let t: str = revision.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidRevision { message: "Revision must not be empty." })
+        return .Err(.InvalidRevision { message: "Revision must not be empty." })
     }
     if t.len() > MAX_REVISION {
-        return .Err(CoreError.InvalidRevision { message: "Revision is longer than ${MAX_REVISION} bytes." })
+        return .Err(.InvalidRevision { message: "Revision is longer than ${MAX_REVISION} bytes." })
     }
     for i in 0..t.len() {
         let b: u8 = std.text.byte(t, i)
         if std.text.is_ascii_space(b) || b == '\n' || b == '\r' || b == '\t' {
-            return .Err(CoreError.InvalidRevision { message: "Revision must not contain whitespace." })
+            return .Err(.InvalidRevision { message: "Revision must not contain whitespace." })
         }
     }
     .Ok(())
@@ -139,13 +139,13 @@ pub fn validate_revision(revision: str) -> std.Result<(), CoreError> {
 
 pub fn validate_date(date: str) -> std.Result<str, CoreError> {
     let t: str = date.trim()
-    let d: std.time.Date = try { std.time.parse_date(t)? } catch { std.Malformed { .. } => return .Err(CoreError.InvalidDate { message: "Date must be YYYY-MM-DD." }) }
+    let d: std.time.Date = try { std.time.parse_date(t)? } catch { std.Malformed { .. } => return .Err(.InvalidDate { message: "Date must be YYYY-MM-DD." }) }
     .Ok(std.time.format_date(d))
 }
 
 pub fn validate_cadence(days: i64) -> std.Result<(), CoreError> {
     if days < 1i64 || days > 365i64 {
-        return .Err(CoreError.InvalidCadence { message: "Review cadence must be between 1 and 365 days." })
+        return .Err(.InvalidCadence { message: "Review cadence must be between 1 and 365 days." })
     }
     .Ok(())
 }
@@ -156,18 +156,18 @@ pub fn validate_url(url: str) -> std.Result<(), CoreError> {
         return .Ok(())
     }
     if t.len() > MAX_URL {
-        return .Err(CoreError.InvalidUrl { message: "Health URL is longer than ${MAX_URL} bytes." })
+        return .Err(.InvalidUrl { message: "Health URL is longer than ${MAX_URL} bytes." })
     }
     if !t.starts_with("http://") && !t.starts_with("https://") {
-        return .Err(CoreError.InvalidUrl { message: "Health URL must start with http:// or https://." })
+        return .Err(.InvalidUrl { message: "Health URL must start with http:// or https://." })
     }
     if t.contains("\0") || t.contains("\n") || t.contains("\r") {
-        return .Err(CoreError.InvalidUrl { message: "Health URL must not contain control characters." })
+        return .Err(.InvalidUrl { message: "Health URL must not contain control characters." })
     }
     .Ok(())
 }
 
-fn is_shell_program(program: str) -> bool {
+priv fn is_shell_program(program: str) -> bool {
     let p: str = std.text.lower(program.trim())
     let names: Vec<str> = ["sh", "bash", "zsh", "dash", "fish", "ksh", "ash", "csh", "tcsh", "powershell", "pwsh", "cmd"]
     for name in names {
@@ -181,20 +181,20 @@ fn is_shell_program(program: str) -> bool {
 pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreError> {
     let p: str = program.trim()
     if p.is_empty() {
-        return .Err(CoreError.InvalidCommand { message: "Deploy program must not be empty." })
+        return .Err(.InvalidCommand { message: "Deploy program must not be empty." })
     }
     if p.contains("\0") || p.contains("\n") || p.contains("\r") {
-        return .Err(CoreError.InvalidCommand { message: "Deploy program must not contain control characters." })
+        return .Err(.InvalidCommand { message: "Deploy program must not contain control characters." })
     }
     if p.contains(" ") || p.contains("\t") {
-        return .Err(CoreError.InvalidCommand { message: "Deploy program must be a single executable name or path, not a shell command." })
+        return .Err(.InvalidCommand { message: "Deploy program must be a single executable name or path, not a shell command." })
     }
     if is_shell_program(p.clone()) {
-        return .Err(CoreError.InvalidCommand { message: "Deploy program must not be a shell interpreter; use program + argv directly." })
+        return .Err(.InvalidCommand { message: "Deploy program must not be a shell interpreter; use program + argv directly." })
     }
     for a in args {
         if a.contains("\0") {
-            return .Err(CoreError.InvalidCommand { message: "Deploy argument must not contain a NUL byte." })
+            return .Err(.InvalidCommand { message: "Deploy argument must not contain a NUL byte." })
         }
     }
     .Ok(())
@@ -203,10 +203,10 @@ pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreErro
 pub fn validate_ssh_host(host: str) -> std.Result<(), CoreError> {
     let t: str = host.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidHost { message: "SSH host must not be empty." })
+        return .Err(.InvalidHost { message: "SSH host must not be empty." })
     }
     if t.starts_with("-") || t.contains("@") || t.contains(" ") || t.contains("\t") || t.contains("\n") || t.contains("\r") || t.contains("\0") {
-        return .Err(CoreError.InvalidHost { message: "SSH host must not start with '-', contain '@', or contain whitespace/control characters." })
+        return .Err(.InvalidHost { message: "SSH host must not start with '-', contain '@', or contain whitespace/control characters." })
     }
     .Ok(())
 }
@@ -214,10 +214,10 @@ pub fn validate_ssh_host(host: str) -> std.Result<(), CoreError> {
 pub fn validate_ssh_user(user: str) -> std.Result<(), CoreError> {
     let t: str = user.trim()
     if t.is_empty() {
-        return .Err(CoreError.InvalidUser { message: "SSH user must not be empty." })
+        return .Err(.InvalidUser { message: "SSH user must not be empty." })
     }
     if t.starts_with("-") || t.contains("@") || t.contains(" ") || t.contains("\t") || t.contains("\n") || t.contains("\r") || t.contains("\0") {
-        return .Err(CoreError.InvalidUser { message: "SSH user must not start with '-', contain '@', or contain whitespace/control characters." })
+        return .Err(.InvalidUser { message: "SSH user must not start with '-', contain '@', or contain whitespace/control characters." })
     }
     .Ok(())
 }
@@ -227,13 +227,13 @@ pub fn check_deploy_gate(app: AppEntry, revision: str) -> std.Result<(), CoreErr
     validate_revision(revision)?
     let verdict: Option<Verdict> = app.last_review_verdict
     let .Some(v) = verdict else {
-        return .Err(CoreError.ReviewRequired { message: "App ${app.id.clone()} has no recorded review; deploy is blocked." })
+        return .Err(.ReviewRequired { message: "App ${app.id.clone()} has no recorded review; deploy is blocked." })
     }
     if app.last_review_revision != revision.trim() {
-        return .Err(CoreError.RevisionMismatch { message: "Deploy revision ${revision.trim()} does not match reviewed revision ${app.last_review_revision.clone()}; deploy is blocked." })
+        return .Err(.RevisionMismatch { message: "Deploy revision ${revision.trim()} does not match reviewed revision ${app.last_review_revision.clone()}; deploy is blocked." })
     }
-    if v != Verdict.Green {
-        return .Err(CoreError.ReviewNotGreen { message: "Latest review verdict is ${Verdict.label(v)}; only green reviews permit deploy." })
+    if v != .Green {
+        return .Err(.ReviewNotGreen { message: "Latest review verdict is ${Verdict.label(v)}; only green reviews permit deploy." })
     }
     .Ok(())
 }
@@ -245,13 +245,13 @@ pub fn find_deployment(app: AppEntry, deployment_id: str) -> std.Result<Deployme
             return .Ok(d.clone())
         }
     }
-    .Err(CoreError.DeploymentNotFound { message: "Deployment ${deployment_id.clone()} was not found for app ${app.id.clone()}." })
+    .Err(.DeploymentNotFound { message: "Deployment ${deployment_id.clone()} was not found for app ${app.id.clone()}." })
 }
 
 pub fn check_rollback_gate(app: AppEntry, deployment_id: str) -> std.Result<DeploymentRecord, CoreError> {
     let d: DeploymentRecord = find_deployment(app, deployment_id)?
     if d.status != "succeeded" && d.status != "recorded" {
-        return .Err(CoreError.NoActiveDeployment { message: "Deployment ${deployment_id.clone()} is not a restorable release." })
+        return .Err(.NoActiveDeployment { message: "Deployment ${deployment_id.clone()} is not a restorable release." })
     }
     .Ok(d)
 }
@@ -260,7 +260,7 @@ pub fn latest_review_is_due(app: AppEntry, today: str) -> std.Result<bool, CoreE
     if app.next_review_date.is_empty() {
         return .Ok(true)
     }
-    let next: std.time.Date = try { std.time.parse_date(app.next_review_date.clone())? } catch { std.Malformed { .. } => return .Err(CoreError.InvalidDate { message: "Next review date must be YYYY-MM-DD." }) }
-    let now: std.time.Date = try { std.time.parse_date(today.trim())? } catch { std.Malformed { .. } => return .Err(CoreError.InvalidDate { message: "Today must be YYYY-MM-DD." }) }
+    let next: std.time.Date = try { std.time.parse_date(app.next_review_date.clone())? } catch { std.Malformed { .. } => return .Err(.InvalidDate { message: "Next review date must be YYYY-MM-DD." }) }
+    let now: std.time.Date = try { std.time.parse_date(today.trim())? } catch { std.Malformed { .. } => return .Err(.InvalidDate { message: "Today must be YYYY-MM-DD." }) }
     .Ok(std.time.days_from_civil(now) >= std.time.days_from_civil(next))
 }

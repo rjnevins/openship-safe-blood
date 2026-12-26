@@ -51,7 +51,7 @@ pub struct AppEntry {
     pub last_review_report: str = "",
     pub next_review_date: str = "",
     pub findings: Vec<str> = [],
-    pub status: AppStatus = AppStatus.Active,
+    pub status: AppStatus = .Active,
     pub deployments: Vec<DeploymentRecord> = [],
     pub active_deployment_id: str = "",
     pub last_health_at: str = "",

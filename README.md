@@ -1,6 +1,6 @@
 # OpenShip Safe — Blood app control plane
 
-A fail-closed, local app-management CLI built in Blood (0.0.19 pre-alpha). It is a safe replacement for the OpenShip v2.1.2 paths that were held after review: it does not mutate the operator's default SSH `known_hosts`, does not use a Docker socket, does not run shell deploy commands, and does not depend on the vulnerable JS dependency chain.
+A fail-closed, local app-management CLI built in Blood (0.0.24 pre-alpha; originally built on 0.0.19). It is a safe replacement for the OpenShip v2.1.2 paths that were held after review: it does not mutate the operator's default SSH `known_hosts`, does not use a Docker socket, does not run shell deploy commands, and does not depend on the vulnerable JS dependency chain.
 
 ## Layout
 
@@ -13,6 +13,7 @@ A fail-closed, local app-management CLI built in Blood (0.0.19 pre-alpha). It is
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
+export BLOOD_TOOLCHAIN=0.0.24
 cd ~/Projects/openship-safe-blood
 blood check
 blood test
@@ -55,6 +56,7 @@ Default state file: `~/.local/share/openship-safe/apps.json` (override with `--s
 
 ## Caveats
 
-- Blood 0.0.19 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack.
+- Blood 0.0.24 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack.
 - `std.Map` is unseeded; CLI flag maps are local and bounded, not exposed to untrusted network input.
 - Graphify's AST extractor has no Blood language rules, so the Graphify evidence in `docs/` is from OpenShip's TypeScript source, not this Blood project.
+- Upstream check (2026-12-26): latest release is `v0.0.24`. The app compiles, tests (49), lints, and builds under 0.0.24; `blood rewrite --to 0.0.24 --from 0.0.23` found no migration changes. App updates applied: explicit `priv` helpers, `leading-dot` rewrite pass, and scripts/docs target 0.0.24. See `docs/BLOOD-UPSTREAM-0.0.24.md`.

@@ -30,8 +30,8 @@
 
 ## Verification of OpenShip Safe
 
-- `blood check`: ok.
-- `blood test`: 49 tests passed (core, store, CLI) after review fixes.
+- `blood check`: ok under Blood 0.0.19 and 0.0.24.
+- `blood test`: 49 tests passed (core, store, CLI) under Blood 0.0.19 and 0.0.24.
 - `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
 - `blood build openship.cli.main -o ./openship-safe`: built successfully.
 - Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.

@@ -15,25 +15,25 @@ pub fn StoreError.message(e: StoreError) -> str {
 }
 
 pub fn load_registry(path: str) -> std.Result<openship.core.AppRegistry, StoreError> needs { std.sys.Fs } {
-    let exists: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not check whether ${path.clone()} exists." }) }
+    let exists: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => return .Err(.Io { message: "Could not check whether ${path.clone()} exists." }) }
     if !exists {
         return .Ok(openship.core.AppRegistry {})
     }
     let text: str = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not read ${path.clone()}." }),
-        std.Malformed { .. } => return .Err(StoreError.Decode { message: "${path.clone()} is not UTF-8 text." }),
+        std.sys.IoError { .. } => return .Err(.Io { message: "Could not read ${path.clone()}." }),
+        std.Malformed { .. } => return .Err(.Decode { message: "${path.clone()} is not UTF-8 text." }),
     }
-    let registry: openship.core.AppRegistry = try { std.json.decode<openship.core.AppRegistry>(text)? } catch { std.json.Bad { .. } => return .Err(StoreError.Decode { message: "${path.clone()} is not a valid OpenShip Safe registry." }) }
+    let registry: openship.core.AppRegistry = try { std.json.decode<openship.core.AppRegistry>(text)? } catch { std.json.Bad { .. } => return .Err(.Decode { message: "${path.clone()} is not a valid OpenShip Safe registry." }) }
     .Ok(registry)
 }
 
 pub fn save_registry(path: str, registry: openship.core.AppRegistry) -> std.Result<(), StoreError> needs { std.sys.Fs } {
     let parent: str = try { std.path.parent(path)? } catch { std.NotFound { .. } => "" }
     if !parent.is_empty() {
-        try { std.sys.Fs.make_dir_all(parent.clone())? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not create the state directory for ${path.clone()}." }) }
+        try { std.sys.Fs.make_dir_all(parent.clone())? } catch { std.sys.IoError { .. } => return .Err(.Io { message: "Could not create the state directory for ${path.clone()}." }) }
     }
     let encoded: str = std.json.encode(registry)
-    try { std.sys.write_text(path, encoded)? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not write ${path.clone()}." }) }
+    try { std.sys.write_text(path, encoded)? } catch { std.sys.IoError { .. } => return .Err(.Io { message: "Could not write ${path.clone()}." }) }
     .Ok(())
 }
 
