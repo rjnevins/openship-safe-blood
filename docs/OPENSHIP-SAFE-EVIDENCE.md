@@ -31,11 +31,11 @@
 ## Verification of OpenShip Safe
 
 - `blood check`: ok.
-- `blood test`: 40 tests passed (core, store, CLI).
+- `blood test`: 49 tests passed (core, store, CLI) after review fixes.
 - `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
 - `blood build openship.cli.main -o ./openship-safe`: built successfully.
 - Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.
 - End-to-end `scripts/e2e.sh`: JSON list/show output, help exit 0, review gate, record-only and command deploy, rollback, failed deploy/logs, health unhealthy exit, missing trust exit 3, option-injection host exit 2, shell-program deploy exit 2.
 - Review fixes: JSON mode now emits command JSON instead of only `ok/exitCode`; JSON error responses are encoded with `std.json.encode`; `--help` exits 0 with usage; SSH host/user validation rejects option injection; trust file must be absolute; deploy rejects shell interpreters; source paths reject `..` traversal segments.
-- Source-only strict RepoBeagle scan of current source snapshot at revision `6e21d3b` (docs excluded): GREEN, 0 critical/high findings, 5.6% language-aware coverage (Blood extension unsupported). Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json`.
+- Source-only strict RepoBeagle scan of current source snapshot at revision `ef2bc72` (docs excluded, privacy checks skipped): GREEN, 0 critical/high/medium/low findings, 5.6% language-aware coverage (Blood extension unsupported). Privacy-enabled scan: YELLOW, 0 critical/high, 3 low privacy findings. Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json` and `openship-safe-source-privacy.json`.
 - Full OpenShip Graphify graph saved at `~/.local/share/pal-app-audits/openship-v2.1.2-graph.json`; stats at `openship-v2.1.2-graph-stats.json`.
