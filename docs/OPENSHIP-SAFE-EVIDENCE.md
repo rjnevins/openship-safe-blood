@@ -35,5 +35,5 @@
 - `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
 - `blood build openship.cli.main -o ./openship-safe`: built successfully.
 - Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.
-- Source-only strict RepoBeagle scan at revision `62b40b5`: GREEN, 0 critical/high findings, 5.6% language-aware coverage (Blood extension unsupported). Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json`.
+- Source-only strict RepoBeagle scan of current source snapshot at revision `6e21d3b` (docs excluded): GREEN, 0 critical/high findings, 5.6% language-aware coverage (Blood extension unsupported). Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json`.
 - Full OpenShip Graphify graph saved at `~/.local/share/pal-app-audits/openship-v2.1.2-graph.json`; stats at `openship-v2.1.2-graph-stats.json`.
