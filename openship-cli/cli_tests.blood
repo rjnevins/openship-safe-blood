@@ -330,6 +330,90 @@ test "unknown option returns usage error" {
     }
 }
 
+test "help flag prints usage and exits zero" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let pair: (u8, str) = expect_ok(["app", "--help"])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("Usage:")
+    }
+}
+
+test "json emit writes command output" {
+    provide { std.sys.Stdio.Capture } {
+        let code: u8 = emit_result(.Ok((EXIT_DONE, "{\"id\":\"finhub-rust\"}")), true)?
+        assert code == EXIT_DONE
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"id\":\"finhub-rust\"}\n"
+    }
+}
+
+test "json error emit escapes message" {
+    provide { std.sys.Stdio.Capture } {
+        let code: u8 = emit_result(.Err(CliError.Usage { message: "bad \"quote\"" }), true)?
+        assert code == EXIT_USAGE
+        let text: str = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains(r#""ok":false"#)
+        assert text.contains(r#"\"quote\""#)
+    }
+}
+
+test "host verify rejects option-injection host and user" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/trust")?
+        std.sys.write_text("/trust/known_hosts", "server.example.test ssh-ed25519 AAAA")?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "host", "verify",
+            "--host", "-oProxyCommand=id",
+            "--user", "root",
+            "--trust-file", "/trust/known_hosts",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+        let res2: std.Result<(u8, str), CliError> = run_cli([
+            "host", "verify",
+            "--host", "server.example.test",
+            "--user", "-oProxyCommand=id",
+            "--trust-file", "/trust/known_hosts",
+            "--state", "/state/apps.json",
+        ])
+        assert match res2 { .Err(CliError.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "review rejects too many findings" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        let args: Vec<str> = [
+            "app", "review", "finhub-rust",
+            "--date", "2026-12-22",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--verdict", "green",
+            "--state", "/state/apps.json",
+        ]
+        for i in 0..101u64 {
+            args.push("--finding")
+            args.push("finding")
+        }
+        let res: std.Result<(u8, str), CliError> = run_cli(args)
+        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "deploy rejects shell interpreter program" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--program", "/bin/sh",
+            "--arg", "-c",
+            "--arg", "id",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+    }
+}
+
 test "default state path uses HOME" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/rj")

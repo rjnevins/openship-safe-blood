@@ -153,6 +153,8 @@ fn core_to_cli(e: openship.core.CoreError) -> CliError {
         .InvalidVerdict { message } => CliError.Usage { message: message.clone() },
         .InvalidCommand { message } => CliError.Usage { message: message.clone() },
         .InvalidManifest { message } => CliError.Usage { message: message.clone() },
+        .InvalidHost { message } => CliError.Usage { message: message.clone() },
+        .InvalidUser { message } => CliError.Usage { message: message.clone() },
         .ReviewRequired { message } => CliError.Blocked { message: message.clone() },
         .RevisionMismatch { message } => CliError.Blocked { message: message.clone() },
         .ReviewNotGreen { message } => CliError.Blocked { message: message.clone() },
@@ -299,6 +301,14 @@ pub struct HostVerifyResult {
     pub trust_file: str,
     pub verified: bool,
     pub detail: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ErrorView {
+    pub ok: bool,
+    @std.Json(rename: "exitCode")
+    pub exit_code: u8,
+    pub error: str,
 }
 
 fn app_list_text(registry: openship.core.AppRegistry, today: str) -> std.Result<str, CliError> {
@@ -497,6 +507,9 @@ fn record_review(
     let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
     let report: str = flag_text(flags, "--report") ?? "".clone()
     let findings: Vec<str> = repeated_values(repeated, "--finding")
+    if findings.len() > openship.core.MAX_FINDINGS {
+        return .Err(CliError.Usage { message: "Too many findings; the limit is ${openship.core.MAX_FINDINGS}." })
+    }
     let next_text: Option<str> = flag_text(flags, "--next-review")
     let next_date: str = match next_text {
         .Some(v) => match openship.core.validate_date(v.clone()) {
@@ -732,14 +745,16 @@ fn host_verify(
     let host: str = host_value.trim()
     let user: str = user_value.trim()
     let trust_file: str = trust_value.trim()
-    if host.is_empty() || host.contains(" ") || host.contains("\n") || host.contains("\r") || host.contains("\0") {
-        return .Err(CliError.Usage { message: "Host is invalid." })
+    match openship.core.validate_ssh_host(host.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
     }
-    if user.is_empty() || user.contains(" ") || user.contains("\n") || user.contains("\r") || user.contains("\0") {
-        return .Err(CliError.Usage { message: "User is invalid." })
+    match openship.core.validate_ssh_user(user.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
     }
-    if trust_file.is_empty() || trust_file.contains("\0") || trust_file.contains("\n") || trust_file.contains("\r") {
-        return .Err(CliError.Usage { message: "Trust file path is invalid." })
+    if trust_file.is_empty() || !trust_file.starts_with("/") || trust_file.contains("\0") || trust_file.contains("\n") || trust_file.contains("\r") {
+        return .Err(CliError.Usage { message: "Trust file path must be an absolute path without control characters." })
     }
     let port: u64 = parse_port(flags)?
     let exists: bool = try { std.sys.Fs.exists(trust_file.clone())? } catch { _ => return .Err(CliError.Blocked { message: "Trust file could not be checked." }) }
@@ -788,8 +803,7 @@ fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 needs 
             let code: u8 = pair.0
             let text: str = pair.1.clone()
             if json {
-                let ok_text: str = if code == EXIT_DONE { "true".clone() } else { "false".clone() }
-                std.sys.Stdio.write_out(std.bytes.of_str("{\"ok\":${ok_text.clone()},\"exitCode\":${std.text.show(code)}}\n"))?
+                std.sys.Stdio.write_out(std.bytes.of_str("${text.clone()}\n"))?
             } else {
                 std.sys.Stdio.write_out(std.bytes.of_str("${text.clone()}\n"))?
             }
@@ -799,7 +813,8 @@ fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 needs 
             let code: u8 = CliError.exit_code(e.clone())
             let msg: str = CliError.message(e.clone())
             if json {
-                std.sys.Stdio.write_out(std.bytes.of_str("{\"ok\":false,\"exitCode\":${std.text.show(code)},\"error\":\"${msg.clone()}\"}\n"))?
+                let view: ErrorView = ErrorView { ok: false, exit_code: code, error: msg.clone() }
+                std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(view)}\n"))?
             } else {
                 std.sys.Stdio.eprintln(msg.clone())
             }
@@ -810,6 +825,9 @@ fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 needs 
 
 pub fn run_cli(argv: Vec<str>) -> std.Result<(u8, str), CliError> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let parsed: ParsedArgs = parse_args(argv)?
+    if has_flag(parsed.flags.clone(), "--help") {
+        return .Ok((EXIT_DONE, USAGE.clone()))
+    }
     if parsed.positional.is_empty() {
         return .Err(CliError.Usage { message: USAGE.clone() })
     }

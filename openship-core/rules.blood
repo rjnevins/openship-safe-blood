@@ -19,27 +19,8 @@ pub enum CoreError {
     NoActiveDeployment { message: str }
     InvalidCommand { message: str }
     InvalidManifest { message: str }
-}
-
-pub fn CoreError.message(e: CoreError) -> str {
-    match e {
-        .InvalidId { message } => message.clone(),
-        .InvalidName { message } => message.clone(),
-        .InvalidLanguage { message } => message.clone(),
-        .InvalidPath { message } => message.clone(),
-        .InvalidRevision { message } => message.clone(),
-        .InvalidDate { message } => message.clone(),
-        .InvalidCadence { message } => message.clone(),
-        .InvalidUrl { message } => message.clone(),
-        .InvalidVerdict { message } => message.clone(),
-        .ReviewRequired { message } => message.clone(),
-        .RevisionMismatch { message } => message.clone(),
-        .ReviewNotGreen { message } => message.clone(),
-        .DeploymentNotFound { message } => message.clone(),
-        .NoActiveDeployment { message } => message.clone(),
-        .InvalidCommand { message } => message.clone(),
-        .InvalidManifest { message } => message.clone(),
-    }
+    InvalidHost { message: str }
+    InvalidUser { message: str }
 }
 
 pub fn Verdict.label(v: Verdict) -> str {
@@ -131,6 +112,11 @@ pub fn validate_path(path: str) -> std.Result<(), CoreError> {
     if t.contains("\0") {
         return .Err(CoreError.InvalidPath { message: "Source path must not contain a NUL byte." })
     }
+    for seg in t.split("/") {
+        if seg == ".." {
+            return .Err(CoreError.InvalidPath { message: "Source path must not contain a '..' traversal segment." })
+        }
+    }
     .Ok(())
 }
 
@@ -181,6 +167,17 @@ pub fn validate_url(url: str) -> std.Result<(), CoreError> {
     .Ok(())
 }
 
+fn is_shell_program(program: str) -> bool {
+    let p: str = std.text.lower(program.trim())
+    let names: Vec<str> = ["sh", "bash", "zsh", "dash", "fish", "ksh", "ash", "csh", "tcsh", "powershell", "pwsh", "cmd"]
+    for name in names {
+        if p == name || p.ends_with("/${name}") {
+            return true
+        }
+    }
+    false
+}
+
 pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreError> {
     let p: str = program.trim()
     if p.is_empty() {
@@ -192,10 +189,35 @@ pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreErro
     if p.contains(" ") || p.contains("\t") {
         return .Err(CoreError.InvalidCommand { message: "Deploy program must be a single executable name or path, not a shell command." })
     }
+    if is_shell_program(p.clone()) {
+        return .Err(CoreError.InvalidCommand { message: "Deploy program must not be a shell interpreter; use program + argv directly." })
+    }
     for a in args {
         if a.contains("\0") {
             return .Err(CoreError.InvalidCommand { message: "Deploy argument must not contain a NUL byte." })
         }
+    }
+    .Ok(())
+}
+
+pub fn validate_ssh_host(host: str) -> std.Result<(), CoreError> {
+    let t: str = host.trim()
+    if t.is_empty() {
+        return .Err(CoreError.InvalidHost { message: "SSH host must not be empty." })
+    }
+    if t.starts_with("-") || t.contains("@") || t.contains(" ") || t.contains("\t") || t.contains("\n") || t.contains("\r") || t.contains("\0") {
+        return .Err(CoreError.InvalidHost { message: "SSH host must not start with '-', contain '@', or contain whitespace/control characters." })
+    }
+    .Ok(())
+}
+
+pub fn validate_ssh_user(user: str) -> std.Result<(), CoreError> {
+    let t: str = user.trim()
+    if t.is_empty() {
+        return .Err(CoreError.InvalidUser { message: "SSH user must not be empty." })
+    }
+    if t.starts_with("-") || t.contains("@") || t.contains(" ") || t.contains("\t") || t.contains("\n") || t.contains("\r") || t.contains("\0") {
+        return .Err(CoreError.InvalidUser { message: "SSH user must not start with '-', contain '@', or contain whitespace/control characters." })
     }
     .Ok(())
 }

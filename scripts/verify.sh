@@ -18,4 +18,6 @@ state=$(mktemp -d /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/openc
 ./openship-safe app review finhub-rust --date 2026-12-22 --revision e124343a2e737d1363f42a3bee4fb1aa1ee99abc --verdict green --state "$state" >/dev/null
 ./openship-safe app deploy finhub-rust --revision e124343a2e737d1363f42a3bee4fb1aa1ee99abc --record-only --state "$state" >/dev/null
 ./openship-safe app show finhub-rust --state "$state" >/dev/null
+echo "== e2e =="
+./scripts/e2e.sh
 echo "== verify: OK =="

@@ -123,3 +123,23 @@ test "command validation rejects shell strings" {
     assert validate_command("git status", []).is_err()
     assert validate_command("git", ["status"]).is_ok()
 }
+
+test "command validation rejects shell interpreters" {
+    assert validate_command("sh", ["-c", "id"]).is_err()
+    assert validate_command("/bin/bash", ["-c", "id"]).is_err()
+    assert validate_command("git", ["status"]).is_ok()
+}
+
+test "path validation rejects traversal segments" {
+    assert validate_path("/Users/rj/Projects/../secret").is_err()
+    assert validate_path("/Users/rj/Projects/finhub").is_ok()
+}
+
+test "ssh destination validation rejects option injection" {
+    assert validate_ssh_host("-oProxyCommand=id").is_err()
+    assert validate_ssh_host("root@example.test").is_err()
+    assert validate_ssh_host("server.example.test").is_ok()
+    assert validate_ssh_user("-oProxyCommand=id").is_err()
+    assert validate_ssh_user("root@example.test").is_err()
+    assert validate_ssh_user("root").is_ok()
+}

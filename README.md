@@ -51,7 +51,7 @@ Default state file: `~/.local/share/openship-safe/apps.json` (override with `--s
 
 ## Verification
 
-`scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, and smoke-tests it against a temporary state file.
+`scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, smoke-tests it against a temporary state file, and runs `scripts/e2e.sh` end-to-end checks (JSON output, review gate, deploy/rollback, failed deploy/logs, health, host trust fail-closed, option-injection rejection, shell-program rejection).
 
 ## Caveats
 
