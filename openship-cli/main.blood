@@ -1,0 +1,923 @@
+/// OpenShip Safe CLI: app register, review gate, safe deploy/rollback, health, logs, host trust.
+namespace openship.cli
+
+pub const USAGE: str = r#"Usage:
+  openship-safe app list [--json]
+  openship-safe app show <id> [--json]
+  openship-safe app register <id> --name <name> --language <lang> --source <path>
+      [--repo <url>] [--revision <sha>] [--deploy-target <target>] [--health-url <url>]
+      [--review-cadence <days>] [--status <active|paused|retired>] [--state <path>] [--json]
+  openship-safe app review <id> --date <YYYY-MM-DD> --revision <sha> --verdict <green|amber|red>
+      [--report <path>] [--next-review <YYYY-MM-DD>] [--finding <text>]... [--state <path>] [--json]
+  openship-safe app deploy <id> --revision <sha> [--program <program>] [--arg <arg>]...
+      [--timeout <seconds>] [--record-only] [--state <path>] [--json]
+  openship-safe app rollback <id> --deployment <id> [--state <path>] [--json]
+  openship-safe app health <id> [--state <path>] [--json]
+  openship-safe app logs <id> [--deployment <id>] [--state <path>] [--json]
+  openship-safe host verify --host <host> --user <user> --trust-file <path>
+      [--port <port>] [--state <path>] [--json]"#
+
+pub const EXIT_DONE: u8 = 0u8
+pub const EXIT_FAILED: u8 = 1u8
+pub const EXIT_USAGE: u8 = 2u8
+pub const EXIT_BLOCKED: u8 = 3u8
+pub const EXIT_UNREACHABLE: u8 = 5u8
+
+@derive(Eq, Show)
+pub enum CliError {
+    Usage { message: str }
+    Failed { message: str }
+    Blocked { message: str }
+    Unreachable { message: str }
+}
+
+pub fn CliError.exit_code(e: CliError) -> u8 {
+    match e {
+        .Usage { .. } => EXIT_USAGE,
+        .Failed { .. } => EXIT_FAILED,
+        .Blocked { .. } => EXIT_BLOCKED,
+        .Unreachable { .. } => EXIT_UNREACHABLE,
+    }
+}
+
+pub fn CliError.message(e: CliError) -> str {
+    match e {
+        .Usage { message } => message.clone(),
+        .Failed { message } => message.clone(),
+        .Blocked { message } => message.clone(),
+        .Unreachable { message } => message.clone(),
+    }
+}
+
+@derive(Eq, Show)
+pub struct ParsedArgs {
+    pub positional: Vec<str>,
+    pub flags: Map<str, str>,
+    pub repeated: Map<str, Vec<str>>,
+}
+
+pub fn parse_args(argv: Vec<str>) -> std.Result<ParsedArgs, CliError> {
+    let valued: Vec<str> = [
+        "--name", "--language", "--source", "--repo", "--revision", "--deploy-target",
+        "--health-url", "--review-cadence", "--status", "--date", "--verdict", "--report",
+        "--next-review", "--program", "--timeout", "--deployment", "--host", "--user",
+        "--trust-file", "--port", "--state",
+    ]
+    let boolean: Vec<str> = ["--json", "--record-only", "--help"]
+    let repeated_names: Vec<str> = ["--arg", "--finding"]
+    let positional: Vec<str> = Vec.new<str>()
+    let flags: Map<str, str> = Map.new<str, str>()
+    let repeated: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    let i: u64 = 0u64
+    while i < argv.len() {
+        let arg: str = argv[i].clone()
+        if arg == "--" {
+            i += 1u64
+            while i < argv.len() {
+                positional.push(argv[i].clone())
+                i += 1u64
+            }
+            break
+        }
+        if !arg.starts_with("--") || arg == "-" {
+            positional.push(arg.clone())
+            i += 1u64
+            continue
+        }
+        if repeated_names.contains(arg.clone()) {
+            i += 1u64
+            if i >= argv.len() {
+                return .Err(CliError.Usage { message: "${arg.clone()} needs a value." })
+            }
+            let existing: Vec<str> = repeated.get_cloned_str(arg.clone()) ?? Vec.new<str>()
+            existing.push(argv[i].clone())
+            repeated.insert(arg.clone(), existing)
+            i += 1u64
+            continue
+        }
+        if valued.contains(arg.clone()) {
+            i += 1u64
+            if i >= argv.len() {
+                return .Err(CliError.Usage { message: "${arg.clone()} needs a value." })
+            }
+            flags.insert(arg.clone(), argv[i].clone())
+            i += 1u64
+            continue
+        }
+        if boolean.contains(arg.clone()) {
+            flags.insert(arg.clone(), "true")
+            i += 1u64
+            continue
+        }
+        return .Err(CliError.Usage { message: "Unknown option ${arg.clone()}." })
+    }
+    .Ok(ParsedArgs { positional, flags, repeated })
+}
+
+fn flag_text(flags: Map<str, str>, name: str) -> Option<str> {
+    flags.get_cloned_str(name)
+}
+
+fn has_flag(flags: Map<str, str>, name: str) -> bool {
+    flags.contains_str(name)
+}
+
+fn repeated_values(repeated: Map<str, Vec<str>>, name: str) -> Vec<str> {
+    repeated.get_cloned_str(name) ?? Vec.new<str>()
+}
+
+fn state_file(flags: Map<str, str>) -> str needs { std.sys.Env } {
+    if flag_text(flags, "--state") is .Some(v) {
+        return v.clone()
+    }
+    match std.sys.Env.var("HOME") {
+        .Some(home) => std.path.join(home.clone(), ".local/share/openship-safe/apps.json"),
+        .None => "apps.json".clone(),
+    }
+}
+
+fn now_rfc3339() -> str needs { std.sys.Clock } {
+    std.time.format_rfc3339(std.sys.Clock.wall())
+}
+
+fn core_to_cli(e: openship.core.CoreError) -> CliError {
+    match e {
+        .InvalidId { message } => CliError.Usage { message: message.clone() },
+        .InvalidName { message } => CliError.Usage { message: message.clone() },
+        .InvalidLanguage { message } => CliError.Usage { message: message.clone() },
+        .InvalidPath { message } => CliError.Usage { message: message.clone() },
+        .InvalidRevision { message } => CliError.Usage { message: message.clone() },
+        .InvalidDate { message } => CliError.Usage { message: message.clone() },
+        .InvalidCadence { message } => CliError.Usage { message: message.clone() },
+        .InvalidUrl { message } => CliError.Usage { message: message.clone() },
+        .InvalidVerdict { message } => CliError.Usage { message: message.clone() },
+        .InvalidCommand { message } => CliError.Usage { message: message.clone() },
+        .InvalidManifest { message } => CliError.Usage { message: message.clone() },
+        .ReviewRequired { message } => CliError.Blocked { message: message.clone() },
+        .RevisionMismatch { message } => CliError.Blocked { message: message.clone() },
+        .ReviewNotGreen { message } => CliError.Blocked { message: message.clone() },
+        .DeploymentNotFound { message } => CliError.Blocked { message: message.clone() },
+        .NoActiveDeployment { message } => CliError.Blocked { message: message.clone() },
+    }
+}
+
+fn load_registry_or_fail(path: str) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Fs } {
+    match openship.store.load_registry(path.clone()) {
+        .Ok(registry) => .Ok(registry),
+        .Err(e) => .Err(CliError.Unreachable { message: "State store unavailable: ${openship.store.StoreError.message(e)}" }),
+    }
+}
+
+fn save_registry_or_fail(path: str, registry: openship.core.AppRegistry) -> std.Result<(), CliError> needs { std.sys.Fs } {
+    match openship.store.save_registry(path.clone(), registry) {
+        .Ok(()) => .Ok(()),
+        .Err(e) => .Err(CliError.Unreachable { message: "State store unavailable: ${openship.store.StoreError.message(e)}" }),
+    }
+}
+
+fn find_app_or_fail(registry: openship.core.AppRegistry, id: str) -> std.Result<openship.core.AppEntry, CliError> {
+    match openship.store.find_app(registry, id.clone()) {
+        .Some(app) => .Ok(app),
+        .None => .Err(CliError.Failed { message: "App ${id.clone()} was not found." }),
+    }
+}
+
+fn cap_text(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let cut: u64 = std.text.floor_char_boundary(s, max_bytes)
+    let tail: view str = s[0..cut]
+    tail.to_owned()
+}
+
+@derive(Eq, Show)
+pub struct CommandResult {
+    pub status: str,
+    pub exit_code: i64,
+    pub timed_out: bool,
+    pub stdout: str,
+    pub stderr: str,
+    pub detail: str,
+}
+
+fn run_command(program: str, args: Vec<str>, cwd: str, timeout_secs: u64) -> CommandResult needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command(program.clone())
+    for a in args {
+        std.sys.arg(mut cmd, a.clone())
+    }
+    std.sys.in_dir(mut cmd, cwd.clone())
+    std.sys.timeout(mut cmd, timeout_secs * 1_000_000_000u64)
+    let result: CommandResult = try {
+        let out: std.sys.Output = std.sys.Process.run_status(cmd)?
+        let code: i64 = match out.status {
+            .Code { code } => code.to_i64(),
+            .Signal { .. } => -1i64,
+            .Unknown => -1i64,
+        }
+        let ok: bool = !out.timed_out && code == 0i64
+        let status: str = if ok { "succeeded".clone() } else { "failed".clone() }
+        let detail: str = if out.timed_out {
+            "Process timed out.".clone()
+        } else if code == 0i64 {
+            "".clone()
+        } else {
+            "Process exited ${code}.".clone()
+        }
+        CommandResult {
+            status,
+            exit_code: code,
+            timed_out: out.timed_out,
+            stdout: cap_text(out.stdout.clone(), 8000u64),
+            stderr: cap_text(out.stderr.clone(), 8000u64),
+            detail,
+        }
+    } catch {
+        _ => CommandResult {
+            status: "failed".clone(),
+            exit_code: -1i64,
+            timed_out: false,
+            stdout: "".clone(),
+            stderr: "".clone(),
+            detail: "Process could not start.".clone(),
+        },
+    }
+    result
+}
+
+fn parse_timeout(flags: Map<str, str>) -> std.Result<u64, CliError> {
+    let text: Option<str> = flag_text(flags, "--timeout")
+    let .Some(v) = text else {
+        return .Ok(openship.core.DEFAULT_DEPLOY_TIMEOUT_SECS)
+    }
+    let n: u64 = try { std.num.parse_u64(v.trim())? } catch { _ => return .Err(CliError.Usage { message: "Timeout must be a positive integer number of seconds." }) }
+    if n == 0u64 || n > 3600u64 {
+        return .Err(CliError.Usage { message: "Timeout must be between 1 and 3600 seconds." })
+    }
+    .Ok(n)
+}
+
+fn parse_cadence(flags: Map<str, str>) -> std.Result<i64, CliError> {
+    let text: Option<str> = flag_text(flags, "--review-cadence")
+    let .Some(v) = text else {
+        return .Ok(openship.core.DEFAULT_REVIEW_CADENCE_DAYS)
+    }
+    let n: i64 = try { std.num.parse_i64(v.trim())? } catch { _ => return .Err(CliError.Usage { message: "Review cadence must be an integer number of days." }) }
+    match openship.core.validate_cadence(n) {
+        .Ok(()) => .Ok(n),
+        .Err(e) => .Err(core_to_cli(e)),
+    }
+}
+
+fn parse_port(flags: Map<str, str>) -> std.Result<u64, CliError> {
+    let text: Option<str> = flag_text(flags, "--port")
+    let .Some(v) = text else {
+        return .Ok(22u64)
+    }
+    let n: u64 = try { std.num.parse_u64(v.trim())? } catch { _ => return .Err(CliError.Usage { message: "Port must be an integer." }) }
+    if n == 0u64 || n > 65535u64 {
+        return .Err(CliError.Usage { message: "Port must be between 1 and 65535." })
+    }
+    .Ok(n)
+}
+
+@derive(std.Json, Eq, Show)
+pub struct HealthView {
+    pub app_id: str,
+    pub url: str,
+    pub status: str,
+    pub code: i64,
+    pub detail: str,
+    pub checked_at: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct HostVerifyResult {
+    pub host: str,
+    pub user: str,
+    pub port: u64,
+    pub trust_file: str,
+    pub verified: bool,
+    pub detail: str,
+}
+
+fn app_list_text(registry: openship.core.AppRegistry, today: str) -> std.Result<str, CliError> {
+    let lines: Vec<str> = Vec.with_capacity<str>(registry.apps.len() + 1u64)
+    lines.push("id\tname\tlanguage\tstatus\treview\tnext-review\tactive-deploy".clone())
+    for app in registry.apps {
+        let verdict: str = match app.last_review_verdict {
+            .Some(v) => openship.core.Verdict.label(v),
+            .None => "none".clone(),
+        }
+        let due: bool = match openship.core.latest_review_is_due(app.clone(), today.clone()) {
+            .Ok(v) => v,
+            .Err(_) => false,
+        }
+        let due_label: str = if due { "due".clone() } else { "ok".clone() }
+        lines.push("${app.id.clone()}\t${app.name.clone()}\t${app.language.clone()}\t${openship.core.AppStatus.label(app.status)}\t${verdict.clone()}\t${app.next_review_date.clone()} (${due_label.clone()})\t${app.active_deployment_id.clone()}")
+    }
+    .Ok(std.text.join(lines, "\n"))
+}
+
+fn app_show_text(app: openship.core.AppEntry) -> str {
+    let verdict: str = match app.last_review_verdict {
+        .Some(v) => openship.core.Verdict.label(v),
+        .None => "none".clone(),
+    }
+    let lines: Vec<str> = [
+        "id: ${app.id.clone()}".clone(),
+        "name: ${app.name.clone()}".clone(),
+        "language: ${app.language.clone()}".clone(),
+        "source: ${app.source_path.clone()}".clone(),
+        "repo: ${app.repo_url.clone()}".clone(),
+        "revision: ${app.revision.clone()}".clone(),
+        "deploy-target: ${app.deploy_target.clone()}".clone(),
+        "health-url: ${app.health_url.clone()}".clone(),
+        "status: ${openship.core.AppStatus.label(app.status)}".clone(),
+        "review-cadence-days: ${app.review_cadence_days}".clone(),
+        "last-review: ${app.last_review_date.clone()} ${app.last_review_revision.clone()} ${verdict.clone()}".clone(),
+        "last-review-report: ${app.last_review_report.clone()}".clone(),
+        "next-review: ${app.next_review_date.clone()}".clone(),
+        "active-deployment: ${app.active_deployment_id.clone()}".clone(),
+        "deployments: ${app.deployments.len()}".clone(),
+        "last-health: ${app.last_health_at.clone()} ${app.last_health_status.clone()} ${app.last_health_code}".clone(),
+        "findings: ${std.text.join(app.findings.clone(), "; ")}".clone(),
+    ]
+    std.text.join(lines, "\n")
+}
+
+fn deployment_text(d: openship.core.DeploymentRecord) -> str {
+    let lines: Vec<str> = [
+        "id: ${d.id.clone()}".clone(),
+        "revision: ${d.revision.clone()}".clone(),
+        "status: ${d.status.clone()}".clone(),
+        "active: ${std.text.show(d.active)}".clone(),
+        "program: ${d.program.clone()}".clone(),
+        "args: ${std.text.join(d.args.clone(), " ")}".clone(),
+        "exit-code: ${d.exit_code}".clone(),
+        "timed-out: ${std.text.show(d.timed_out)}".clone(),
+        "started: ${d.started_at.clone()}".clone(),
+        "finished: ${d.finished_at.clone()}".clone(),
+        "previous-active: ${d.previous_active_id.clone()}".clone(),
+        "note: ${d.note.clone()}".clone(),
+    ]
+    std.text.join(lines, "\n")
+}
+
+fn logs_text(d: openship.core.DeploymentRecord) -> str {
+    let lines: Vec<str> = [
+        "deployment: ${d.id.clone()}".clone(),
+        "status: ${d.status.clone()}".clone(),
+        "stdout:".clone(),
+        d.stdout.clone(),
+        "stderr:".clone(),
+        d.stderr.clone(),
+    ]
+    std.text.join(lines, "\n")
+}
+
+fn register_app(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Clock } {
+    let name: Option<str> = flag_text(flags, "--name")
+    let language: Option<str> = flag_text(flags, "--language")
+    let source: Option<str> = flag_text(flags, "--source")
+    let .Some(name_value) = name else { return .Err(CliError.Usage { message: "--name is required." }) }
+    let .Some(language_value) = language else { return .Err(CliError.Usage { message: "--language is required." }) }
+    let .Some(source_value) = source else { return .Err(CliError.Usage { message: "--source is required." }) }
+    match openship.core.validate_id(id.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    match openship.core.validate_name(name_value.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    match openship.core.validate_language(language_value.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    match openship.core.validate_path(source_value.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let repo: str = flag_text(flags, "--repo") ?? "".clone()
+    let revision: str = flag_text(flags, "--revision") ?? "".clone()
+    let deploy_target: str = flag_text(flags, "--deploy-target") ?? "git-ci".clone()
+    let health_url: str = flag_text(flags, "--health-url") ?? "".clone()
+    let status_text: str = flag_text(flags, "--status") ?? "active".clone()
+    let cadence: i64 = parse_cadence(flags)?
+    let status: openship.core.AppStatus = match openship.core.AppStatus.parse(status_text.clone()) {
+        .Ok(v) => v,
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    if !revision.is_empty() {
+        match openship.core.validate_revision(revision.clone()) {
+            .Ok(()) => (),
+            .Err(e) => return .Err(core_to_cli(e)),
+        }
+    }
+    match openship.core.validate_url(health_url.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let now: str = now_rfc3339()
+    let existing: Option<openship.core.AppEntry> = openship.store.find_app(registry.clone(), id.clone())
+    let app: openship.core.AppEntry = match existing {
+        .Some(old) => openship.core.AppEntry {
+            id: id.clone(),
+            name: name_value.clone(),
+            language: language_value.clone(),
+            source_path: source_value.clone(),
+            repo_url: repo.clone(),
+            revision: revision.clone(),
+            deploy_target: deploy_target.clone(),
+            health_url: health_url.clone(),
+            review_cadence_days: cadence,
+            last_review_date: old.last_review_date.clone(),
+            last_review_revision: old.last_review_revision.clone(),
+            last_review_verdict: old.last_review_verdict.clone(),
+            last_review_report: old.last_review_report.clone(),
+            next_review_date: old.next_review_date.clone(),
+            findings: old.findings.clone(),
+            status,
+            deployments: old.deployments.clone(),
+            active_deployment_id: old.active_deployment_id.clone(),
+            last_health_at: old.last_health_at.clone(),
+            last_health_status: old.last_health_status.clone(),
+            last_health_code: old.last_health_code,
+            last_health_detail: old.last_health_detail.clone(),
+            created_at: if old.created_at.is_empty() { now.clone() } else { old.created_at.clone() },
+            updated_at: now.clone(),
+        },
+        .None => openship.core.AppEntry {
+            id: id.clone(),
+            name: name_value.clone(),
+            language: language_value.clone(),
+            source_path: source_value.clone(),
+            repo_url: repo.clone(),
+            revision: revision.clone(),
+            deploy_target: deploy_target.clone(),
+            health_url: health_url.clone(),
+            review_cadence_days: cadence,
+            status,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        },
+    }
+    .Ok(openship.store.upsert_app(move registry.clone(), app))
+}
+
+fn record_review(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+    repeated: Map<str, Vec<str>>,
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Clock } {
+    let date_text: Option<str> = flag_text(flags, "--date")
+    let revision_text: Option<str> = flag_text(flags, "--revision")
+    let verdict_text: Option<str> = flag_text(flags, "--verdict")
+    let .Some(date_value) = date_text else { return .Err(CliError.Usage { message: "--date is required." }) }
+    let .Some(revision_value) = revision_text else { return .Err(CliError.Usage { message: "--revision is required." }) }
+    let .Some(verdict_value) = verdict_text else { return .Err(CliError.Usage { message: "--verdict is required." }) }
+    let date: str = match openship.core.validate_date(date_value.clone()) {
+        .Ok(v) => v,
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    match openship.core.validate_revision(revision_value.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let verdict: openship.core.Verdict = match openship.core.Verdict.parse(verdict_value.clone()) {
+        .Ok(v) => v,
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    let report: str = flag_text(flags, "--report") ?? "".clone()
+    let findings: Vec<str> = repeated_values(repeated, "--finding")
+    let next_text: Option<str> = flag_text(flags, "--next-review")
+    let next_date: str = match next_text {
+        .Some(v) => match openship.core.validate_date(v.clone()) {
+            .Ok(d) => d,
+            .Err(e) => return .Err(core_to_cli(e)),
+        },
+        .None => {
+            let d: std.time.Date = try { std.time.parse_date(date.clone())? } catch { _ => return .Err(CliError.Usage { message: "Review date is invalid." }) }
+            let next: std.time.Date = std.time.add_days(d, app.review_cadence_days)
+            std.time.format_date(next)
+        },
+    }
+    let now: str = now_rfc3339()
+    let updated: openship.core.AppEntry = openship.core.AppEntry {
+        last_review_date: date.clone(),
+        last_review_revision: revision_value.clone(),
+        last_review_verdict: .Some(verdict.clone()),
+        last_review_report: report.clone(),
+        next_review_date: next_date.clone(),
+        findings,
+        updated_at: now.clone(),
+        ..app
+    }
+    .Ok(openship.store.replace_app(registry, updated))
+}
+
+fn deploy_app(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+    repeated: Map<str, Vec<str>>,
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Process, std.sys.Clock } {
+    let revision_text: Option<str> = flag_text(flags, "--revision")
+    let .Some(revision_value) = revision_text else { return .Err(CliError.Usage { message: "--revision is required." }) }
+    let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    match openship.core.check_deploy_gate(app.clone(), revision_value.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let program: str = flag_text(flags, "--program") ?? "".clone()
+    let args: Vec<str> = repeated_values(repeated, "--arg")
+    let record_only: bool = has_flag(flags, "--record-only") || program.is_empty()
+    if !record_only {
+        match openship.core.validate_command(program.clone(), args.clone()) {
+            .Ok(()) => (),
+            .Err(e) => return .Err(core_to_cli(e)),
+        }
+    }
+    let timeout_secs: u64 = parse_timeout(flags)?
+    let now: str = now_rfc3339()
+    let sequence: u64 = openship.store.next_deployment_sequence(app.clone())
+    let deployment_id: str = openship.store.deployment_id(id.clone(), revision_value.clone(), sequence)
+    let previous_active: str = app.active_deployment_id.clone()
+    let result: CommandResult = if record_only {
+        CommandResult { status: "recorded".clone(), exit_code: 0i64, timed_out: false, stdout: "".clone(), stderr: "".clone(), detail: "Recorded without executing a command.".clone() }
+    } else {
+        run_command(program.clone(), args.clone(), app.source_path.clone(), timeout_secs)
+    }
+    let succeeded: bool = result.status == "succeeded" || result.status == "recorded"
+    let record: openship.core.DeploymentRecord = openship.core.DeploymentRecord {
+        id: deployment_id.clone(),
+        revision: revision_value.clone(),
+        status: result.status.clone(),
+        program: program.clone(),
+        args: args.clone(),
+        started_at: now.clone(),
+        finished_at: now.clone(),
+        exit_code: result.exit_code,
+        timed_out: result.timed_out,
+        stdout: result.stdout.clone(),
+        stderr: result.stderr.clone(),
+        active: succeeded,
+        previous_active_id: previous_active.clone(),
+        note: result.detail.clone(),
+    }
+    let updated: openship.core.AppEntry = openship.core.AppEntry {
+        revision: if succeeded { revision_value.clone() } else { app.revision.clone() },
+        active_deployment_id: if succeeded { deployment_id.clone() } else { app.active_deployment_id.clone() },
+        deployments: app.deployments.clone(),
+        updated_at: now.clone(),
+        ..app
+    }
+    let updated: openship.core.AppEntry = updated
+    updated.deployments.push(record.clone())
+    if succeeded {
+        for d in mut updated.deployments {
+            if d.id != deployment_id {
+                d.active = false
+            }
+        }
+    }
+    .Ok(openship.store.replace_app(registry, updated))
+}
+
+fn rollback_app(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Process, std.sys.Clock } {
+    let deployment_text: Option<str> = flag_text(flags, "--deployment")
+    let .Some(deployment_id) = deployment_text else { return .Err(CliError.Usage { message: "--deployment is required." }) }
+    let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    let target: openship.core.DeploymentRecord = match openship.core.check_rollback_gate(app.clone(), deployment_id.clone()) {
+        .Ok(d) => d,
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let timeout_secs: u64 = parse_timeout(flags)?
+    let now: str = now_rfc3339()
+    let sequence: u64 = openship.store.next_deployment_sequence(app.clone())
+    let new_id: str = openship.store.deployment_id(id.clone(), target.revision.clone(), sequence)
+    let previous_active: str = app.active_deployment_id.clone()
+    let result: CommandResult = if target.program.is_empty() {
+        CommandResult { status: "rolled_back".clone(), exit_code: 0i64, timed_out: false, stdout: "".clone(), stderr: "".clone(), detail: "Restored retained release without executing a command.".clone() }
+    } else {
+        run_command(target.program.clone(), target.args.clone(), app.source_path.clone(), timeout_secs)
+    }
+    let succeeded: bool = result.status == "succeeded" || result.status == "rolled_back"
+    let record: openship.core.DeploymentRecord = openship.core.DeploymentRecord {
+        id: new_id.clone(),
+        revision: target.revision.clone(),
+        status: if succeeded { "rolled_back".clone() } else { "failed".clone() },
+        program: target.program.clone(),
+        args: target.args.clone(),
+        started_at: now.clone(),
+        finished_at: now.clone(),
+        exit_code: result.exit_code,
+        timed_out: result.timed_out,
+        stdout: result.stdout.clone(),
+        stderr: result.stderr.clone(),
+        active: succeeded,
+        previous_active_id: previous_active.clone(),
+        note: result.detail.clone(),
+    }
+    let updated: openship.core.AppEntry = openship.core.AppEntry {
+        revision: if succeeded { target.revision.clone() } else { app.revision.clone() },
+        active_deployment_id: if succeeded { new_id.clone() } else { app.active_deployment_id.clone() },
+        deployments: app.deployments.clone(),
+        updated_at: now.clone(),
+        ..app
+    }
+    updated.deployments.push(record.clone())
+    if succeeded {
+        for d in mut updated.deployments {
+            if d.id != new_id {
+                d.active = false
+            }
+        }
+    }
+    .Ok(openship.store.replace_app(registry, updated))
+}
+
+fn health_app(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+) -> std.Result<(openship.core.AppRegistry, HealthView), CliError> needs { std.sys.Process, std.sys.Clock } {
+    let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    if app.health_url.is_empty() {
+        return .Err(CliError.Failed { message: "App ${id.clone()} has no health URL." })
+    }
+    match openship.core.validate_url(app.health_url.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
+    let cmd: std.sys.Command = std.sys.command("curl")
+    std.sys.arg(mut cmd, "--silent")
+    std.sys.arg(mut cmd, "--show-error")
+    std.sys.arg(mut cmd, "--fail")
+    std.sys.arg(mut cmd, "--max-time")
+    std.sys.arg(mut cmd, "5")
+    std.sys.arg(mut cmd, "--output")
+    std.sys.arg(mut cmd, "/dev/null")
+    std.sys.arg(mut cmd, "--write-out")
+    std.sys.arg(mut cmd, "%{http_code}")
+    std.sys.arg(mut cmd, app.health_url.clone())
+    std.sys.timeout(mut cmd, 6_000_000_000u64)
+    let out: std.sys.Output = try { std.sys.Process.run_status(cmd)? } catch { _ => return .Err(CliError.Unreachable { message: "Health check could not start curl." }) }
+    let code: i64 = match out.status {
+        .Code { code } => code.to_i64(),
+        .Signal { .. } => -1i64,
+        .Unknown => -1i64,
+    }
+    let http_code: i64 = try { std.num.parse_i64(out.stdout.trim())? } catch { _ => 0i64 }
+    let status: str = if code == 0i64 && !out.timed_out && http_code >= 200i64 && http_code < 400i64 { "healthy".clone() } else { "unhealthy".clone() }
+    let detail: str = if out.timed_out { "Health check timed out.".clone() } else if code != 0i64 { cap_text(out.stderr.clone(), 8000u64) } else if http_code == 0i64 { "No HTTP status returned.".clone() } else { "HTTP ${http_code}.".clone() }
+    let now: str = now_rfc3339()
+    let url: str = app.health_url.clone()
+    let updated: openship.core.AppEntry = openship.core.AppEntry {
+        last_health_at: now.clone(),
+        last_health_status: status.clone(),
+        last_health_code: http_code,
+        last_health_detail: detail.clone(),
+        updated_at: now.clone(),
+        ..app
+    }
+    let view: HealthView = HealthView { app_id: id.clone(), url: url.clone(), status: status.clone(), code: http_code, detail: detail.clone(), checked_at: now.clone() }
+    .Ok((openship.store.replace_app(registry, updated), view))
+}
+
+fn logs_app(
+    registry: openship.core.AppRegistry,
+    id: str,
+    flags: Map<str, str>,
+) -> std.Result<openship.core.DeploymentRecord, CliError> {
+    let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    let wanted: Option<str> = flag_text(flags, "--deployment")
+    let deployment: openship.core.DeploymentRecord = match wanted {
+        .Some(did) => match openship.core.find_deployment(app.clone(), did.clone()) {
+            .Ok(d) => d,
+            .Err(e) => return .Err(core_to_cli(e)),
+        },
+        .None => {
+            if app.deployments.is_empty() {
+                return .Err(CliError.Failed { message: "App ${id.clone()} has no deployments." })
+            }
+            let idx: u64 = app.deployments.len() - 1u64
+            let .Some(d) = app.deployments.get_cloned(idx) else { return .Err(CliError.Failed { message: "App ${id.clone()} has no deployments." }) }
+            d
+        },
+    }
+    .Ok(deployment)
+}
+
+fn host_verify(
+    flags: Map<str, str>,
+) -> std.Result<HostVerifyResult, CliError> needs { std.sys.Fs, std.sys.Process } {
+    let host_text: Option<str> = flag_text(flags, "--host")
+    let user_text: Option<str> = flag_text(flags, "--user")
+    let trust_text: Option<str> = flag_text(flags, "--trust-file")
+    let .Some(host_value) = host_text else { return .Err(CliError.Usage { message: "--host is required." }) }
+    let .Some(user_value) = user_text else { return .Err(CliError.Usage { message: "--user is required." }) }
+    let .Some(trust_value) = trust_text else { return .Err(CliError.Usage { message: "--trust-file is required." }) }
+    let host: str = host_value.trim()
+    let user: str = user_value.trim()
+    let trust_file: str = trust_value.trim()
+    if host.is_empty() || host.contains(" ") || host.contains("\n") || host.contains("\r") || host.contains("\0") {
+        return .Err(CliError.Usage { message: "Host is invalid." })
+    }
+    if user.is_empty() || user.contains(" ") || user.contains("\n") || user.contains("\r") || user.contains("\0") {
+        return .Err(CliError.Usage { message: "User is invalid." })
+    }
+    if trust_file.is_empty() || trust_file.contains("\0") || trust_file.contains("\n") || trust_file.contains("\r") {
+        return .Err(CliError.Usage { message: "Trust file path is invalid." })
+    }
+    let port: u64 = parse_port(flags)?
+    let exists: bool = try { std.sys.Fs.exists(trust_file.clone())? } catch { _ => return .Err(CliError.Blocked { message: "Trust file could not be checked." }) }
+    if !exists {
+        return .Err(CliError.Blocked { message: "Trust file ${trust_file.clone()} does not exist; host verification is blocked." })
+    }
+    let text: str = try { std.sys.Fs.read_text(trust_file.clone())? } catch { _ => return .Err(CliError.Blocked { message: "Trust file ${trust_file.clone()} could not be read as UTF-8 text." }) }
+    if text.trim().is_empty() {
+        return .Err(CliError.Blocked { message: "Trust file ${trust_file.clone()} is empty; host verification is blocked." })
+    }
+    let cmd: std.sys.Command = std.sys.command("ssh")
+    std.sys.arg(mut cmd, "-F")
+    std.sys.arg(mut cmd, "/dev/null")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "BatchMode=yes")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "StrictHostKeyChecking=yes")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "UserKnownHostsFile=${trust_file.clone()}")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "IdentitiesOnly=yes")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "ConnectTimeout=10")
+    std.sys.arg(mut cmd, "-p")
+    std.sys.arg(mut cmd, std.text.show(port))
+    std.sys.arg(mut cmd, "${user.clone()}@${host.clone()}")
+    std.sys.arg(mut cmd, "true")
+    std.sys.timeout(mut cmd, 12_000_000_000u64)
+    let out: std.sys.Output = try { std.sys.Process.run_status(cmd)? } catch { _ => return .Err(CliError.Blocked { message: "Host verification could not start ssh." }) }
+    let code: i64 = match out.status {
+        .Code { code } => code.to_i64(),
+        .Signal { .. } => -1i64,
+        .Unknown => -1i64,
+    }
+    let verified: bool = code == 0i64 && !out.timed_out
+    let detail: str = if verified { "Pinned host key verified; existing trust was not modified.".clone() } else if out.timed_out { "Host verification timed out.".clone() } else { cap_text(out.stderr.clone(), 8000u64) }
+    if !verified {
+        return .Err(CliError.Blocked { message: "Host verification failed: ${detail.clone()}" })
+    }
+    .Ok(HostVerifyResult { host, user, port, trust_file, verified, detail })
+}
+
+fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    match result {
+        .Ok(pair) => {
+            let code: u8 = pair.0
+            let text: str = pair.1.clone()
+            if json {
+                let ok_text: str = if code == EXIT_DONE { "true".clone() } else { "false".clone() }
+                std.sys.Stdio.write_out(std.bytes.of_str("{\"ok\":${ok_text.clone()},\"exitCode\":${std.text.show(code)}}\n"))?
+            } else {
+                std.sys.Stdio.write_out(std.bytes.of_str("${text.clone()}\n"))?
+            }
+            code
+        },
+        .Err(e) => {
+            let code: u8 = CliError.exit_code(e.clone())
+            let msg: str = CliError.message(e.clone())
+            if json {
+                std.sys.Stdio.write_out(std.bytes.of_str("{\"ok\":false,\"exitCode\":${std.text.show(code)},\"error\":\"${msg.clone()}\"}\n"))?
+            } else {
+                std.sys.Stdio.eprintln(msg.clone())
+            }
+            code
+        },
+    }
+}
+
+pub fn run_cli(argv: Vec<str>) -> std.Result<(u8, str), CliError> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+    let parsed: ParsedArgs = parse_args(argv)?
+    if parsed.positional.is_empty() {
+        return .Err(CliError.Usage { message: USAGE.clone() })
+    }
+    let json: bool = has_flag(parsed.flags.clone(), "--json")
+    let state: str = state_file(parsed.flags.clone())
+    let registry: openship.core.AppRegistry = load_registry_or_fail(state.clone())?
+    let command: str = parsed.positional[0u64].clone()
+    if command == "app" {
+        if parsed.positional.len() < 2u64 {
+            return .Err(CliError.Usage { message: "app needs a subcommand: list, show, register, review, deploy, rollback, health, logs." })
+        }
+        let sub: str = parsed.positional[1u64].clone()
+        if sub == "list" {
+            let today: str = now_rfc3339()
+            let text: str = match app_list_text(registry.clone(), today.clone()) {
+                .Ok(v) => v,
+                .Err(e) => return .Err(e),
+            }
+            let out: str = if json { std.json.encode(registry) } else { text }
+            return .Ok((EXIT_DONE, out))
+        }
+        if sub == "show" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app show needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+            let out: str = if json { std.json.encode(app.clone()) } else { app_show_text(app.clone()) }
+            return .Ok((EXIT_DONE, out))
+        }
+        if sub == "register" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app register needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let updated: openship.core.AppRegistry = register_app(registry.clone(), id.clone(), parsed.flags.clone())?
+            save_registry_or_fail(state.clone(), updated.clone())?
+            let app: openship.core.AppEntry = find_app_or_fail(updated.clone(), id.clone())?
+            let out: str = if json { std.json.encode(app.clone()) } else { app_show_text(app.clone()) }
+            return .Ok((EXIT_DONE, out))
+        }
+        if sub == "review" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app review needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let updated: openship.core.AppRegistry = record_review(registry.clone(), id.clone(), parsed.flags.clone(), parsed.repeated.clone())?
+            save_registry_or_fail(state.clone(), updated.clone())?
+            let app: openship.core.AppEntry = find_app_or_fail(updated.clone(), id.clone())?
+            let out: str = if json { std.json.encode(app.clone()) } else { app_show_text(app.clone()) }
+            return .Ok((EXIT_DONE, out))
+        }
+        if sub == "deploy" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app deploy needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let updated: openship.core.AppRegistry = deploy_app(registry.clone(), id.clone(), parsed.flags.clone(), parsed.repeated.clone())?
+            save_registry_or_fail(state.clone(), updated.clone())?
+            let app: openship.core.AppEntry = find_app_or_fail(updated.clone(), id.clone())?
+            if app.deployments.is_empty() { return .Err(CliError.Failed { message: "Deployment was not recorded." }) }
+            let idx: u64 = app.deployments.len() - 1u64
+            let .Some(record) = app.deployments.get_cloned(idx) else { return .Err(CliError.Failed { message: "Deployment was not recorded." }) }
+            let out: str = if json { std.json.encode(record.clone()) } else { deployment_text(record.clone()) }
+            let code: u8 = if record.status == "failed" { EXIT_FAILED } else { EXIT_DONE }
+            return .Ok((code, out))
+        }
+        if sub == "rollback" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app rollback needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let updated: openship.core.AppRegistry = rollback_app(registry.clone(), id.clone(), parsed.flags.clone())?
+            save_registry_or_fail(state.clone(), updated.clone())?
+            let app: openship.core.AppEntry = find_app_or_fail(updated.clone(), id.clone())?
+            if app.deployments.is_empty() { return .Err(CliError.Failed { message: "Rollback was not recorded." }) }
+            let idx: u64 = app.deployments.len() - 1u64
+            let .Some(record) = app.deployments.get_cloned(idx) else { return .Err(CliError.Failed { message: "Rollback was not recorded." }) }
+            let out: str = if json { std.json.encode(record.clone()) } else { deployment_text(record.clone()) }
+            let code: u8 = if record.status == "failed" { EXIT_FAILED } else { EXIT_DONE }
+            return .Ok((code, out))
+        }
+        if sub == "health" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app health needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let (updated, view) = health_app(registry.clone(), id.clone(), parsed.flags.clone())?
+            save_registry_or_fail(state.clone(), updated.clone())?
+            let out: str = if json { std.json.encode(view.clone()) } else { "app: ${view.app_id.clone()}\nstatus: ${view.status.clone()}\ncode: ${view.code}\ndetail: ${view.detail.clone()}\nchecked: ${view.checked_at.clone()}" }
+            let code: u8 = if view.status == "healthy" { EXIT_DONE } else { EXIT_FAILED }
+            return .Ok((code, out))
+        }
+        if sub == "logs" {
+            if parsed.positional.len() < 3u64 { return .Err(CliError.Usage { message: "app logs needs an app id." }) }
+            let id: str = parsed.positional[2u64].clone()
+            let record: openship.core.DeploymentRecord = logs_app(registry.clone(), id.clone(), parsed.flags.clone())?
+            let out: str = if json { std.json.encode(record.clone()) } else { logs_text(record.clone()) }
+            return .Ok((EXIT_DONE, out))
+        }
+        return .Err(CliError.Usage { message: "Unknown app subcommand ${sub.clone()}." })
+    }
+    if command == "host" {
+        if parsed.positional.len() < 2u64 || parsed.positional[1u64].clone() != "verify" {
+            return .Err(CliError.Usage { message: "host needs the verify subcommand." })
+        }
+        let result: HostVerifyResult = host_verify(parsed.flags.clone())?
+        let out: str = if json { std.json.encode(result.clone()) } else { "host: ${result.host.clone()}\nuser: ${result.user.clone()}\nport: ${result.port}\ntrust-file: ${result.trust_file.clone()}\nverified: ${std.text.show(result.verified)}\ndetail: ${result.detail.clone()}" }
+        return .Ok((EXIT_DONE, out))
+    }
+    .Err(CliError.Usage { message: "Unknown command ${command.clone()}." })
+}
+
+pub fn cli_entry() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let argv: Vec<str> = std.os.args()
+    let json: bool = argv.contains("--json")
+    let result: std.Result<(u8, str), CliError> = run_cli(argv.clone())
+    emit_result(result, json)?
+}
+
+pub fn main() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    cli_entry()?
+}

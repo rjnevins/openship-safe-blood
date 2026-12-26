@@ -1,0 +1,109 @@
+/// Store tests: JSON persistence, upsert, and malformed-registry refusal.
+namespace openship.store
+
+fn sample_app() -> openship.core.AppEntry {
+    openship.core.AppEntry {
+        id: "finhub-rust",
+        name: "FinHub (Rust)",
+        language: "rust",
+        source_path: "/Users/rj/Projects/finhub",
+        revision: "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+        repo_url: "",
+        deploy_target: "git-ci",
+        health_url: "",
+        review_cadence_days: 30,
+        last_review_date: "2026-12-22",
+        last_review_revision: "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+        last_review_verdict: .Some(openship.core.Verdict.Green),
+        last_review_report: "/Users/rj/Projects/finhub/review-2026-12-22.md",
+        next_review_date: "2027-01-21",
+        findings: [],
+        status: openship.core.AppStatus.Active,
+        deployments: [],
+        active_deployment_id: "",
+        last_health_at: "",
+        last_health_status: "unknown",
+        last_health_code: 0,
+        last_health_detail: "",
+        created_at: "2026-12-26T00:00:00Z",
+        updated_at: "2026-12-26T00:00:00Z",
+    }
+}
+
+test "empty registry loads when file is absent" {
+    provide { std.sys.MemFs } {
+        let registry: openship.core.AppRegistry = load_registry("/apps.json")?
+        assert registry.schema_version == 1u64
+        assert registry.apps.is_empty()
+    }
+}
+
+test "registry round trips through JSON file" {
+    provide { std.sys.MemFs } {
+        let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+        save_registry("/state/apps.json", registry)?
+        let loaded: openship.core.AppRegistry = load_registry("/state/apps.json")?
+        assert loaded.apps.len() == 1u64
+        assert loaded.apps[0u64].id == "finhub-rust"
+        assert loaded.apps[0u64].last_review_verdict is .Some(openship.core.Verdict.Green)
+    }
+}
+
+test "upsert replaces an existing app" {
+    let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+    let updated: openship.core.AppEntry = openship.core.AppEntry { name: "FinHub Rust", ..sample_app() }
+    let next: openship.core.AppRegistry = upsert_app(registry, updated)
+    assert next.apps.len() == 1u64
+    assert next.apps[0u64].name == "FinHub Rust"
+}
+
+test "malformed registry fails closed" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/apps.json", "not json")?
+        let res: std.Result<openship.core.AppRegistry, StoreError> = load_registry("/apps.json")
+        assert match res { .Err(StoreError.Decode { .. }) => true, _ => false }
+    }
+}
+
+test "encode contains app" {
+    let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+    let encoded: str = std.json.encode(registry.clone())
+    assert encoded.contains("finhub-rust")
+    assert registry.apps.len() == 1u64
+}
+
+test "memfs write read after directory creation" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.write_text("/state/apps.json", "abc")?
+        assert std.sys.Fs.read_text("/state/apps.json")? == "abc"
+    }
+}
+
+test "json decode registry" {
+    let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+    let encoded: str = std.json.encode(registry.clone())
+    let decoded: openship.core.AppRegistry = std.json.decode<openship.core.AppRegistry>(encoded)?
+    assert decoded.apps.len() == 1u64
+}
+
+test "save registry creates file" {
+    provide { std.sys.MemFs } {
+        let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+        save_registry("/state/apps.json", registry)?
+        assert std.sys.Fs.exists("/state/apps.json")?
+        let text: str = std.sys.Fs.read_text("/state/apps.json")?
+        assert text.contains("finhub-rust")
+    }
+}
+
+test "load registry from direct file" {
+    provide { std.sys.MemFs } {
+        let registry: openship.core.AppRegistry = upsert_app(openship.core.AppRegistry {}, sample_app())
+        let encoded: str = std.json.encode(registry.clone())
+        std.sys.Fs.make_dir_all("/state")?
+        std.sys.write_text("/state/apps.json", encoded)?
+        let loaded: openship.core.AppRegistry = load_registry("/state/apps.json")?
+        assert loaded.apps.len() == 1u64
+    }
+}

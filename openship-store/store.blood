@@ -1,0 +1,78 @@
+/// JSON-file persistence for the OpenShip Safe app register.
+namespace openship.store
+
+@derive(Eq, Show)
+pub enum StoreError {
+    Io { message: str }
+    Decode { message: str }
+}
+
+pub fn StoreError.message(e: StoreError) -> str {
+    match e {
+        .Io { message } => message.clone(),
+        .Decode { message } => message.clone(),
+    }
+}
+
+pub fn state_path(base: str) -> str {
+    std.path.join(base, "apps.json")
+}
+
+pub fn load_registry(path: str) -> std.Result<openship.core.AppRegistry, StoreError> needs { std.sys.Fs } {
+    let exists: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not check whether ${path.clone()} exists." }) }
+    if !exists {
+        return .Ok(openship.core.AppRegistry {})
+    }
+    let text: str = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not read ${path.clone()}." }),
+        std.Malformed { .. } => return .Err(StoreError.Decode { message: "${path.clone()} is not UTF-8 text." }),
+    }
+    let registry: openship.core.AppRegistry = try { std.json.decode<openship.core.AppRegistry>(text)? } catch { std.json.Bad { .. } => return .Err(StoreError.Decode { message: "${path.clone()} is not a valid OpenShip Safe registry." }) }
+    .Ok(registry)
+}
+
+pub fn save_registry(path: str, registry: openship.core.AppRegistry) -> std.Result<(), StoreError> needs { std.sys.Fs } {
+    let parent: str = try { std.path.parent(path)? } catch { std.NotFound { .. } => "" }
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent.clone())? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not create the state directory for ${path.clone()}." }) }
+    }
+    let encoded: str = std.json.encode(registry)
+    try { std.sys.write_text(path, encoded)? } catch { std.sys.IoError { .. } => return .Err(StoreError.Io { message: "Could not write ${path.clone()}." }) }
+    .Ok(())
+}
+
+pub fn find_app(registry: openship.core.AppRegistry, id: str) -> Option<openship.core.AppEntry> {
+    for a in registry.apps {
+        if a.id == id {
+            return .Some(a.clone())
+        }
+    }
+    .None
+}
+
+pub fn upsert_app(move registry: openship.core.AppRegistry, app: openship.core.AppEntry) -> openship.core.AppRegistry {
+    let found: bool = false
+    for a in mut registry.apps {
+        if a.id == app.id {
+            a = app.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        registry.apps.push(app.clone())
+    }
+    registry
+}
+
+pub fn replace_app(registry: openship.core.AppRegistry, app: openship.core.AppEntry) -> openship.core.AppRegistry {
+    upsert_app(move registry.clone(), app)
+}
+
+pub fn deployment_id(app_id: str, revision: str, sequence: u64) -> str {
+    "${app_id.clone()}-${sequence}-${revision.clone()}"
+}
+
+pub fn next_deployment_sequence(app: openship.core.AppEntry) -> u64 {
+    app.deployments.len() + 1u64
+}

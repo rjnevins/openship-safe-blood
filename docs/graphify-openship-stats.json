@@ -1,0 +1,380 @@
+{
+  "files": 8599,
+  "nodes": 57183,
+  "edges": 145703,
+  "communities": 2211,
+  "god_nodes": [
+    {
+      "id": "components_i18n_provider_usei18n",
+      "label": "useI18n()",
+      "degree": 1825
+    },
+    {
+      "id": "repos_index_repos",
+      "label": "repos",
+      "degree": 704
+    },
+    {
+      "id": "src_errors_apperror",
+      "label": "AppError",
+      "degree": 597
+    },
+    {
+      "id": "src_errors_safeerrormessage",
+      "label": "safeErrorMessage()",
+      "degree": 571
+    },
+    {
+      "id": "lib_operation_context_operationcontext",
+      "label": "operationContext()",
+      "degree": 558
+    },
+    {
+      "id": "lib_operation_context_operationdata",
+      "label": "operationData()",
+      "degree": 456
+    },
+    {
+      "id": "mail_mail_component_actions_test_act",
+      "label": "act()",
+      "degree": 404
+    },
+    {
+      "id": "src_context_executioncontext",
+      "label": "ExecutionContext",
+      "degree": 386
+    },
+    {
+      "id": "lib_controller_helpers_param",
+      "label": "param()",
+      "degree": 383
+    },
+    {
+      "id": "components_i18n_provider_interpolate",
+      "label": "interpolate()",
+      "degree": 351
+    },
+    {
+      "id": "runtime_docker_dockerruntime",
+      "label": "DockerRuntime",
+      "degree": 328
+    },
+    {
+      "id": "src_types_commandexecutor",
+      "label": "CommandExecutor",
+      "degree": 327
+    },
+    {
+      "id": "assistant_tool_presentation_join",
+      "label": "join()",
+      "degree": 318
+    },
+    {
+      "id": "api_client_getapierrormessage",
+      "label": "getApiErrorMessage()",
+      "degree": 246
+    },
+    {
+      "id": "lib_request_context_getrequestcontext",
+      "label": "getRequestContext()",
+      "degree": 232
+    },
+    {
+      "id": "src_shell_split_shellquote",
+      "label": "shellQuote()",
+      "degree": 183
+    },
+    {
+      "id": "runtime_build_pipeline_buildlogger",
+      "label": "BuildLogger",
+      "degree": 169
+    },
+    {
+      "id": "hooks_use_scoped_resource_usescopedresource",
+      "label": "useScopedResource()",
+      "degree": 162
+    },
+    {
+      "id": "jobs_harness_seedowner",
+      "label": "seedOwner()",
+      "degree": 152
+    },
+    {
+      "id": "lib_random_uuid_randomuuid",
+      "label": "randomUUID()",
+      "degree": 152
+    },
+    {
+      "id": "lib_provision_lock_createprovisionlock",
+      "label": "createProvisionLock()",
+      "degree": 151
+    },
+    {
+      "id": "components_i18n_provider_i18nprovider",
+      "label": "I18nProvider()",
+      "degree": 149
+    },
+    {
+      "id": "repos_project_repo_project",
+      "label": "Project",
+      "degree": 146
+    },
+    {
+      "id": "lib_resource_access_assertresourceinorg",
+      "label": "assertResourceInOrg()",
+      "degree": 141
+    },
+    {
+      "id": "src_validation_parseinput",
+      "label": "parseInput()",
+      "degree": 138
+    },
+    {
+      "id": "config_env_env",
+      "label": "Env",
+      "degree": 129
+    },
+    {
+      "id": "lib_audit_emitter_operationauditcontext",
+      "label": "operationAuditContext()",
+      "degree": 127
+    },
+    {
+      "id": "lib_active_deployment_findactivedeployment",
+      "label": "findActiveDeployment()",
+      "degree": 120
+    },
+    {
+      "id": "infra_nginx_nginxprovider",
+      "label": "NginxProvider",
+      "degree": 118
+    },
+    {
+      "id": "lib_operation_context_applyoperationcontext",
+      "label": "applyOperationContext()",
+      "degree": 117
+    }
+  ],
+  "surprising": [
+    {
+      "source": "startControllerBackground()",
+      "target": "startNotificationRunner()",
+      "source_files": [
+        "apps/api/src/app.ts",
+        "packages/platform/src/engine/lib/notification-workers.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `startNotificationRunner()` unexpectedly reaches hub `startControllerBackground()`"
+    },
+    {
+      "source": "resolveCallSource()",
+      "target": "setOperationSource()",
+      "source_files": [
+        "apps/api/src/lib/call-source.ts",
+        "packages/platform/src/engine/lib/operation-source.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `setOperationSource()` unexpectedly reaches hub `resolveCallSource()`"
+    },
+    {
+      "source": "readLocale()",
+      "target": "readFileSync",
+      "source_files": [
+        "packages/core/src/pricing/pricing.test.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `readLocale()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "rerunClaimMigration()",
+      "target": "readFileSync",
+      "source_files": [
+        "packages/db/src/repos/host-port-claim.repo.test.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `rerunClaimMigration()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "workflow()",
+      "target": "readFileSync",
+      "source_files": [
+        "scripts/buildkit-release.test.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `workflow()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "writeAdvisory()",
+      "target": "readFileSync",
+      "source_files": [
+        "scripts/release.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `writeAdvisory()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "writeVersion()",
+      "target": "readFileSync",
+      "source_files": [
+        "scripts/release.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `writeVersion()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "emittedEventTypes()",
+      "target": "readFileSync",
+      "source_files": [
+        "packages/core/test/audit-taxonomy.test.ts",
+        "apps/api/src/lib/ssh-manager.build-config.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `emittedEventTypes()` unexpectedly reaches hub `readFileSync`"
+    },
+    {
+      "source": "firstSignupGuard()",
+      "target": "withLocalSignup()",
+      "source_files": [
+        "apps/api/src/middleware/local-bootstrap.ts",
+        "packages/platform/src/engine/lib/local-bootstrap.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `withLocalSignup()` unexpectedly reaches hub `firstSignupGuard()`"
+    },
+    {
+      "source": "fit()",
+      "target": "getAppHostFit()",
+      "source_files": [
+        "apps/api/src/modules/apps/app-host-fit-target.test.ts",
+        "packages/platform/src/engine/modules/apps/app-install.service.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `fit()` unexpectedly reaches hub `getAppHostFit()`"
+    },
+    {
+      "source": "reconcilePlanGrant()",
+      "target": "syncLimits",
+      "source_files": [
+        "packages/platform/src/engine/modules/billing/billing-plan-grants.ts",
+        "apps/api/src/modules/billing/billing-plan-grant.test.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `syncLimits` unexpectedly reaches hub `reconcilePlanGrant()`"
+    },
+    {
+      "source": "lock()",
+      "target": "createProvisionLock()",
+      "source_files": [
+        "apps/api/src/modules/chat-apps/chat-apps.service.ts",
+        "packages/platform/src/engine/lib/provision-lock.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `lock()` unexpectedly reaches hub `createProvisionLock()`"
+    },
+    {
+      "source": "run()",
+      "target": "executeComposePipeline()",
+      "source_files": [
+        "apps/api/src/modules/deployments/compose/pipeline-cancel.test.ts",
+        "packages/platform/src/engine/modules/deployments/compose/pipeline.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `run()` unexpectedly reaches hub `executeComposePipeline()`"
+    },
+    {
+      "source": "run()",
+      "target": "executeComposePipeline()",
+      "source_files": [
+        "apps/api/src/modules/deployments/compose/pipeline-static-artifact.test.ts",
+        "packages/platform/src/engine/modules/deployments/compose/pipeline.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `run()` unexpectedly reaches hub `executeComposePipeline()`"
+    },
+    {
+      "source": "setup()",
+      "target": "buildBackgroundContext()",
+      "source_files": [
+        "apps/api/src/modules/deployments/rollback/rollback-admission.test.ts",
+        "packages/platform/src/engine/lib/background-context.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `setup()` unexpectedly reaches hub `buildBackgroundContext()`"
+    },
+    {
+      "source": "expectMissingCommit()",
+      "target": "resolveRestorePlan()",
+      "source_files": [
+        "apps/api/src/modules/deployments/rollback/rollback-orchestrator.test.ts",
+        "packages/platform/src/engine/modules/deployments/rollback/rollback-orchestrator.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `expectMissingCommit()` unexpectedly reaches hub `resolveRestorePlan()`"
+    },
+    {
+      "source": "getDomainDnsHandler()",
+      "target": "getDomainDnsState()",
+      "source_files": [
+        "apps/api/src/modules/mail/admin/admin.controller.ts",
+        "packages/platform/src/engine/modules/mail/admin/domain-dns.service.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `getDomainDnsState()` unexpectedly reaches hub `getDomainDnsHandler()`"
+    },
+    {
+      "source": "pendingDomainDnsHandler()",
+      "target": "listPendingDomainDns()",
+      "source_files": [
+        "apps/api/src/modules/mail/admin/admin.controller.ts",
+        "packages/platform/src/engine/modules/mail/admin/domain-dns.service.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `listPendingDomainDns()` unexpectedly reaches hub `pendingDomainDnsHandler()`"
+    },
+    {
+      "source": "createVerifiedTenantDomain()",
+      "target": "withMailDatabaseTenant()",
+      "source_files": [
+        "apps/api/src/modules/mail/tenant-access.ts",
+        "packages/platform/src/engine/modules/mail/tenant-session.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `withMailDatabaseTenant()` unexpectedly reaches hub `createVerifiedTenantDomain()`"
+    },
+    {
+      "source": "plan()",
+      "target": "planMigrationData()",
+      "source_files": [
+        "apps/api/src/modules/migration/migration-data.test.ts",
+        "packages/platform/src/engine/modules/migration/migration-data.ts"
+      ],
+      "confidence": "INFERRED",
+      "relation": "calls",
+      "why": "inferred connection - not explicitly stated in source; connects across different repos/directories; bridges separate communities; peripheral node `plan()` unexpectedly reaches hub `planMigrationData()`"
+    }
+  ]
+}

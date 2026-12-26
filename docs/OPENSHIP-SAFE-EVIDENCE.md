@@ -1,0 +1,29 @@
+# OpenShip Safe — reverse-engineering evidence and safety decisions
+
+## Sources analyzed
+
+- **Graphify (graphifyy 0.8.51, AST-only):** OpenShip stable tag `v2.1.2` at commit `b38d5a3586b3ce5ff679a0dd01330674260b694b`, cloned into a temporary source tree and extracted over `apps`, `packages`, and `scripts`.
+  - 8,599 code files, 57,183 nodes, 145,703 edges, 2,211 communities.
+  - Top god nodes include `useI18n()` (degree 1,825), `repos` (704), `AppError` (597), `safeErrorMessage()` (571), `operationContext()` (558).
+  - Query/explain evidence traced `connectSshClient()` -> `reconcileKnownHosts()` and showed `ssh-support.ts` owns `reconcileKnownHosts`, `parseKnownHostsEntries`, and `execFileText`.
+  - Summary saved at `docs/graphify-openship-summary.json`; full stats at `docs/graphify-openship-stats.json`.
+- **REA (rea-agents 7.2.0, static JavaScript/Electron application analysis):** selected OpenShip desktop sources `apps/desktop/src/main/index.ts`, `apps/desktop/src/main/updater.ts`, `apps/desktop/src/preload/index.ts`, and `apps/desktop/package.json`.
+  - 3 parsed JavaScript files, 6,027 AST nodes, 182 findings, 1 BrowserWindow, 4 explicit web preferences, 1 preload entrypoint, 1 context bridge API, 52 exposed API members, 38 IPC operations, 37 literal channels, 1 main handler, 30 renderer transmissions, 7 renderer listeners, 1 protocol registration, 1 sender-validation observation.
+  - Coverage was partial: 7,687 inventoried files outside the selected source scope, 86,044 semantic unknowns, 24 limitations. REA did not execute the app; it analyzed inert syntax.
+  - Summary saved at `docs/rea-openship-desktop-summary.json`; full Evidence bundle retained at `~/.local/share/pal-app-audits/openship-v2.1.2-rea-desktop.json`.
+
+## Why OpenShip v2.1.2 was held
+
+1. **SSH trust mutation:** `connectSshClient()` calls `reconcileKnownHosts()` before connecting on non-Cloudflare transports. `ssh-support.ts` reads the operator's default `~/.ssh/known_hosts`, compares entries with unauthenticated `ssh-keyscan`, and removes entries for the destination when none match. That is not fail-closed and can destroy existing trust.
+2. **Vulnerable WebSocket dependency:** self-hosted API declares `ws`; root lock resolves `8.22.2`, flagged by GHSA-37g9-w4hg-h9qr, fixed in `8.23.0`.
+3. **Host Docker socket blast radius:** Linux Compose API mounts the host Docker socket and uses host networking/SSH for host operations. Not malware, but too broad for initial qualification.
+4. **Release provenance gap:** Apple signing/notarization jobs succeeded and the ARM64 DMG manifest signature verified, but the actual DMG bytes were not independently fetched/verified and the release is mutable.
+
+## What OpenShip Safe changes
+
+- **No default `known_hosts` mutation.** `host verify` reads a pinned trust file, rejects missing/empty files, runs `ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<pinned> -o IdentitiesOnly=yes -o ConnectTimeout=10`, and fails closed on mismatch. It never runs `ssh-keyscan` or `ssh-keygen -R`.
+- **Review gate before deploy.** Deploy requires a recorded green review of the exact revision. Missing review, amber/red verdict, or revision mismatch blocks deploy (exit 3).
+- **No shell deployment.** Deploy commands are `program` + argv array through `std.sys.Process`, with a bounded timeout; no shell interpolation, no Docker socket, no JS dependency chain.
+- **Retained rollback.** Successful/recorded deployments retain their command/revision; rollback re-runs or restores the retained release, and a failed rollback leaves the current active deployment intact.
+- **Plain local state.** App register is JSON at `~/.local/share/openship-safe/apps.json` (or `--state`), written atomically through Blood's `std.sys.write_text`.
+- **Health/logs are observable.** Health uses system `curl` with bounded timeout and records HTTP status; logs show stored deployment stdout/stderr capped at 8,000 bytes.

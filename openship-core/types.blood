@@ -1,0 +1,69 @@
+/// OpenShip Safe domain types: app register, review gate, deployments, health.
+namespace openship.core
+
+pub const MAX_ID: u64 = 64
+pub const MAX_NAME: u64 = 160
+pub const MAX_PATH: u64 = 4096
+pub const MAX_REVISION: u64 = 64
+pub const MAX_FINDINGS: u64 = 100
+pub const MAX_URL: u64 = 2048
+pub const DEFAULT_REVIEW_CADENCE_DAYS: i64 = 30
+pub const DEFAULT_DEPLOY_TIMEOUT_SECS: u64 = 120
+
+@derive(Copy, std.Json, Eq, Show)
+pub enum Verdict { Green, Amber, Red }
+
+@derive(Copy, std.Json, Eq, Show)
+pub enum AppStatus { Active, Paused, Retired }
+
+@derive(std.Json, Eq, Show)
+pub struct DeploymentRecord {
+    pub id: str,
+    pub revision: str,
+    pub status: str,
+    pub program: str = "",
+    pub args: Vec<str> = [],
+    pub started_at: str = "",
+    pub finished_at: str = "",
+    pub exit_code: i64 = 0,
+    pub timed_out: bool = false,
+    pub stdout: str = "",
+    pub stderr: str = "",
+    pub active: bool = false,
+    pub previous_active_id: str = "",
+    pub note: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct AppEntry {
+    pub id: str,
+    pub name: str,
+    pub language: str,
+    pub source_path: str,
+    pub repo_url: str = "",
+    pub revision: str = "",
+    pub deploy_target: str = "",
+    pub health_url: str = "",
+    pub review_cadence_days: i64 = DEFAULT_REVIEW_CADENCE_DAYS,
+    pub last_review_date: str = "",
+    pub last_review_revision: str = "",
+    pub last_review_verdict: Option<Verdict> = .None,
+    pub last_review_report: str = "",
+    pub next_review_date: str = "",
+    pub findings: Vec<str> = [],
+    pub status: AppStatus = AppStatus.Active,
+    pub deployments: Vec<DeploymentRecord> = [],
+    pub active_deployment_id: str = "",
+    pub last_health_at: str = "",
+    pub last_health_status: str = "unknown",
+    pub last_health_code: i64 = 0,
+    pub last_health_detail: str = "",
+    pub created_at: str = "",
+    pub updated_at: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct AppRegistry {
+    pub schema_version: u64 = 1,
+    pub apps: Vec<AppEntry> = [],
+}

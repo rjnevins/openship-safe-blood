@@ -1,0 +1,349 @@
+/// CLI tests: register/list/show, review gate, deploy/rollback, health/logs, host trust.
+namespace openship.cli
+
+pub layer DeployFailProcess: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output {
+        std.sys.Output { status: std.sys.Exit.Code { code: 7u8 }, stdout: "partial".clone(), stderr: "boom".clone(), timed_out: false, elapsed_ms: 3u64 }
+    }
+    fn exit(code: u8) { () }
+    fn ignore_sigpipe() { () }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { () }
+    fn pid() -> u32 { 1u32 }
+    fn self_path() -> str fails { std.sys.IoError } { "fake" }
+}
+
+pub layer CurlOkProcess: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output {
+        std.sys.Output { status: std.sys.Exit.Code { code: 0u8 }, stdout: "200".clone(), stderr: "".clone(), timed_out: false, elapsed_ms: 3u64 }
+    }
+    fn exit(code: u8) { () }
+    fn ignore_sigpipe() { () }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { () }
+    fn pid() -> u32 { 1u32 }
+    fn self_path() -> str fails { std.sys.IoError } { "fake" }
+}
+
+pub layer HostFailProcess: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output {
+        std.sys.Output { status: std.sys.Exit.Code { code: 1u8 }, stdout: "".clone(), stderr: "host key mismatch".clone(), timed_out: false, elapsed_ms: 3u64 }
+    }
+    fn exit(code: u8) { () }
+    fn ignore_sigpipe() { () }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { () }
+    fn pid() -> u32 { 1u32 }
+    fn self_path() -> str fails { std.sys.IoError } { "fake" }
+}
+
+fn expect_ok(argv: Vec<str>) -> (u8, str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env }
+    fails { CliError } {
+    match run_cli(argv) {
+        .Ok(pair) => pair,
+        .Err(e) => fail e,
+    }
+}
+
+fn base_register_args() -> Vec<str> {
+    [
+        "app", "register", "finhub-rust",
+        "--name", "FinHub (Rust)",
+        "--language", "rust",
+        "--source", "/Users/rj/Projects/finhub",
+        "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+        "--deploy-target", "git-ci",
+        "--review-cadence", "30",
+        "--state", "/state/apps.json",
+    ]
+}
+
+fn review_green_args() -> Vec<str> {
+    [
+        "app", "review", "finhub-rust",
+        "--date", "2026-12-22",
+        "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+        "--verdict", "green",
+        "--report", "/Users/rj/Projects/finhub/review-2026-12-22.md",
+        "--state", "/state/apps.json",
+    ]
+}
+
+test "register list show round trip" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let pair: (u8, str) = expect_ok(base_register_args())?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("finhub-rust")
+        let list: (u8, str) = expect_ok(["app", "list", "--state", "/state/apps.json"])?
+        assert list.1.contains("finhub-rust")
+        assert list.1.contains("FinHub (Rust)")
+        let show: (u8, str) = expect_ok(["app", "show", "finhub-rust", "--state", "/state/apps.json"])?
+        assert show.1.contains("source: /Users/rj/Projects/finhub")
+    }
+}
+
+test "register json mode emits app json" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let args: Vec<str> = base_register_args()
+        args.push("--json")
+        let pair: (u8, str) = expect_ok(args)?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("\"id\":\"finhub-rust\"")
+        assert pair.1.contains("\"language\":\"rust\"")
+    }
+}
+
+test "review records verdict and computes next review date" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        let pair: (u8, str) = expect_ok(review_green_args())?
+        assert pair.0 == EXIT_DONE
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        assert app.last_review_verdict is .Some(openship.core.Verdict.Green)
+        assert app.last_review_revision == "e124343a2e737d1363f42a3bee4fb1aa1ee99abc"
+        assert app.next_review_date == "2027-01-21"
+    }
+}
+
+test "deploy record-only succeeds after green review" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let pair: (u8, str) = expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("recorded")
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        assert app.active_deployment_id.contains("finhub-rust-1")
+    }
+}
+
+test "deploy command succeeds with zero exit" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let pair: (u8, str) = expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--program", "git",
+            "--arg", "status",
+            "--state", "/state/apps.json",
+        ])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("succeeded")
+    }
+}
+
+test "deploy is blocked when no review exists" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+    }
+}
+
+test "deploy is blocked by amber review" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok([
+            "app", "review", "finhub-rust",
+            "--date", "2026-12-22",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--verdict", "amber",
+            "--state", "/state/apps.json",
+        ])?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+    }
+}
+
+test "deploy is blocked by revision mismatch" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "different-revision",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+    }
+}
+
+test "failed deploy records failure and keeps previous active" {
+    provide { std.sys.MemFs, DeployFailProcess, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let pair: (u8, str) = expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--program", "git",
+            "--arg", "status",
+            "--state", "/state/apps.json",
+        ])?
+        assert pair.0 == EXIT_FAILED
+        assert pair.1.contains("failed")
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        assert app.active_deployment_id.is_empty()
+        assert app.deployments.len() == 1u64
+        assert app.deployments[0u64].status == "failed"
+        assert app.deployments[0u64].exit_code == 7i64
+    }
+}
+
+test "rollback restores retained release" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])?
+        let pair: (u8, str) = expect_ok([
+            "app", "rollback", "finhub-rust",
+            "--deployment", "finhub-rust-1-e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--state", "/state/apps.json",
+        ])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("rolled_back")
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        assert app.active_deployment_id.contains("finhub-rust-2")
+        assert app.deployments.len() == 2u64
+    }
+}
+
+test "health check records healthy status" {
+    provide { std.sys.MemFs, CurlOkProcess, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let args: Vec<str> = base_register_args()
+        args.push("--health-url")
+        args.push("http://127.0.0.1:8080/health")
+        expect_ok(args)?
+        let pair: (u8, str) = expect_ok(["app", "health", "finhub-rust", "--state", "/state/apps.json"])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("healthy")
+        assert pair.1.contains("code: 200")
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry, "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        assert app.last_health_status == "healthy"
+        assert app.last_health_code == 200i64
+    }
+}
+
+test "health check records unhealthy status" {
+    provide { std.sys.MemFs, DeployFailProcess, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let args: Vec<str> = base_register_args()
+        args.push("--health-url")
+        args.push("http://127.0.0.1:8080/health")
+        expect_ok(args)?
+        let pair: (u8, str) = expect_ok(["app", "health", "finhub-rust", "--state", "/state/apps.json"])?
+        assert pair.0 == EXIT_FAILED
+        assert pair.1.contains("unhealthy")
+    }
+}
+
+test "logs show deployment stdout and stderr" {
+    provide { std.sys.MemFs, DeployFailProcess, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--program", "git",
+            "--arg", "status",
+            "--state", "/state/apps.json",
+        ])?
+        let pair: (u8, str) = expect_ok(["app", "logs", "finhub-rust", "--state", "/state/apps.json"])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("partial")
+        assert pair.1.contains("boom")
+    }
+}
+
+test "host verify succeeds with pinned trust file" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/trust")?
+        std.sys.write_text("/trust/known_hosts", "server.example.test ssh-ed25519 AAAA")?
+        let pair: (u8, str) = expect_ok([
+            "host", "verify",
+            "--host", "server.example.test",
+            "--user", "root",
+            "--trust-file", "/trust/known_hosts",
+            "--state", "/state/apps.json",
+        ])?
+        assert pair.0 == EXIT_DONE
+        assert pair.1.contains("verified: true")
+        assert pair.1.contains("existing trust was not modified")
+    }
+}
+
+test "host verify fails closed when trust file is missing" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "host", "verify",
+            "--host", "server.example.test",
+            "--user", "root",
+            "--trust-file", "/trust/known_hosts",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+    }
+}
+
+test "host verify fails closed on host key mismatch" {
+    provide { std.sys.MemFs, HostFailProcess, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/trust")?
+        std.sys.write_text("/trust/known_hosts", "server.example.test ssh-ed25519 AAAA")?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "host", "verify",
+            "--host", "server.example.test",
+            "--user", "root",
+            "--trust-file", "/trust/known_hosts",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(CliError.Blocked { .. }) => true, _ => false }
+    }
+}
+
+test "unknown option returns usage error" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        let res: std.Result<(u8, str), CliError> = run_cli(["app", "list", "--bogus"])
+        assert match res { .Err(CliError.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "default state path uses HOME" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/rj")
+        let pair: (u8, str) = expect_ok([
+            "app", "register", "finhub-rust",
+            "--name", "FinHub (Rust)",
+            "--language", "rust",
+            "--source", "/Users/rj/Projects/finhub",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--deploy-target", "git-ci",
+            "--review-cadence", "30",
+        ])?
+        assert pair.0 == EXIT_DONE
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/home/rj/.local/share/openship-safe/apps.json")?
+        assert openship.store.find_app(registry, "finhub-rust").is_some()
+    }
+}

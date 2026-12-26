@@ -1,0 +1,9 @@
+Package {
+    name: "openship-cli"
+    src: "."
+    entry: "openship.cli.main"
+    deps: [
+        Dep { name: "openship-core" }
+        Dep { name: "openship-store" }
+    ]
+}

@@ -1,0 +1,8 @@
+/// OpenShip Safe: a fail-closed app control plane in Blood.
+Workspace {
+    members: [
+        "openship-core",
+        "openship-store",
+        "openship-cli"
+    ]
+}
