@@ -13,7 +13,7 @@
 ## Verification
 
 - `BLOOD_TOOLCHAIN=0.0.24 blood check` — ok.
-- `BLOOD_TOOLCHAIN=0.0.24 blood test` — **51 tests passed** (including ML-DSA-65 roundtrip/tamper tests and CLI signature/tampered-review tests).
+- `BLOOD_TOOLCHAIN=0.0.24 blood test` — **57 tests passed** (including ML-DSA-65 roundtrip/tamper tests and CLI signature/tampered-review tests, plus VulnHunter regression tests for cadence, rollback, wrapper shell arguments, and payload ambiguity).
 - `BLOOD_TOOLCHAIN=0.0.24 blood lint` — 0 findings; `blood lint --dead` — 0 dead definitions.
 - `BLOOD_TOOLCHAIN=0.0.24 blood build openship.cli.main -o ./openship-safe` — built; binary smoke produced ML-DSA-65 signature (4412 base64 chars) and public key (2604 base64 chars), and record-only deploy succeeded.
 - `scripts/verify.sh` — check/test/lint/build/smoke/e2e all pass.

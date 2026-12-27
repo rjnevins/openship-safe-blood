@@ -1,0 +1,64 @@
+# SG-1 NAV trace results
+
+- SAFE (input #1): command branch selection; no auth bypass.
+- SAFE (input #2): subcommand branch selection; no auth bypass.
+- SAFE (input #3): app lookup by id; local registry; no authorization boundary.
+- SAFE (input #4): name validation; no auth sink.
+- SAFE (input #5): language validation; no auth sink.
+- SAFE (input #6): path validation; no auth sink.
+- SAFE (input #7): repo URL stored; no auth sink.
+- SAFE (input #8): revision gate comparison; no auth bypass.
+- SAFE (input #9): deploy-target stored; no auth sink.
+- SAFE (input #10): health URL validation; no auth sink.
+- SAFE (input #11): cadence validation; no auth sink.
+- SAFE (input #12): status enum; no auth sink.
+- SAFE (input #13): date validation; no auth sink.
+- SAFE (input #14): verdict enum; no auth sink.
+- SAFE (input #15): report path stored; no auth sink.
+- SAFE (input #16): next-review date validation; no auth sink.
+- SAFE (input #17): findings count bounded; no auth sink.
+- CANDIDATE (input #18): wrapper program shell bypass (VULN-003).
+- CANDIDATE (input #19): shell interpreter argument bypass (VULN-003).
+- SAFE (input #20): timeout bounded; no auth sink.
+- SAFE (input #21): deployment lookup; no auth sink.
+- SAFE (input #26): state path local; no auth sink.
+- SAFE (input #27): json flag; no auth sink.
+- SAFE (input #28): record-only flag; no auth sink.
+- SAFE (input #29): pqc-host-key flag; no auth sink.
+- SAFE (input #30): help flag; no auth sink.
+- DESIGN-INTENT (input #31): HOME local env path.
+- SAFE (input #32): state path local.
+- CANDIDATE (input #33): registry cadence overflow trap (VULN-001).
+- CANDIDATE (input #34): rollback validation bypass (VULN-002).
+- CANDIDATE (input #35): rollback validation bypass (VULN-002).
+- CANDIDATE (input #36): signed payload ambiguity (VULN-004).
+- CANDIDATE (input #37): signed payload ambiguity (VULN-004).
+- SAFE (input #38): signature verification; no auth bypass.
+- SAFE (input #39): public key verification; no auth bypass.
+- SAFE (input #40): algorithm check; no auth bypass.
+- SAFE (input #41): verdict gate; no auth bypass.
+- SAFE (input #42): revision gate; no auth bypass.
+- SAFE (input #43): next review date; no auth sink.
+- SAFE (input #44): source_path cwd; no auth sink.
+- SAFE (input #45): health URL validation; no auth sink.
+- SAFE (input #46): deployment status gate; no auth bypass.
+- SAFE (input #47): deployment id lookup; no auth sink.
+- SAFE (input #48): deployment revision lookup; no auth sink.
+- SAFE (input #49): app id lookup; no auth sink.
+- SAFE (input #50): app name display; no auth sink.
+- SAFE (input #51): app language display; no auth sink.
+- SAFE (input #52): repo URL display; no auth sink.
+- SAFE (input #53): deploy target display; no auth sink.
+- SAFE (input #54): app status display; no auth sink.
+- SAFE (input #55): active deployment display; no auth sink.
+- SAFE (input #56): review date signed payload; no auth sink.
+- SAFE (input #57): review report signed payload; no auth sink.
+- SAFE (input #58): health status display; no auth sink.
+- SAFE (input #61): stdout stored; no auth sink.
+- SAFE (input #62): stderr stored; no auth sink.
+- SAFE (input #63): HTTP code stored; no auth sink.
+- SAFE (input #64): stderr stored; no auth sink.
+- SAFE (input #66): public key bytes verify; no auth sink.
+- SAFE (input #67): signature bytes verify; no auth sink.
+- SAFE (input #68): payload signed; no auth sink.
+- SAFE (input #69): private key generated; no auth sink.

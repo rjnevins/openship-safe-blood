@@ -1,0 +1,65 @@
+# SG-1 INJ trace results
+
+- SAFE (input #1): CLI command name is matched against fixed command branches; unknown command returns usage error.
+- SAFE (input #2): app subcommand matched against fixed branches; unknown subcommand returns usage error.
+- SAFE (input #3): app id validated by `validate_id` (ASCII alnum/-/_/. max 64) before lookup/storage; SQL not used.
+- SAFE (input #4): name bounded by `validate_name`; stored/displayed via JSON/text, no sink.
+- SAFE (input #5): language bounded by `validate_language`; stored/displayed, no sink.
+- SAFE (input #6): source path validated absolute, no NUL, no `..` traversal segments; used as process cwd via `std.sys.in_dir` (argv, no shell).
+- SAFE (input #7): repo URL stored/displayed only; JSON encode escapes; no sink.
+- SAFE (input #8): revision validated nonempty, <=64, no whitespace; used in gate comparison and deployment id concatenation; no process arg.
+- SAFE (input #9): deploy-target stored/displayed only; JSON encode escapes; no sink.
+- SAFE (input #10): health URL validated http/https, <=2048, no NUL/newline/CR; passed as single argv to curl (no shell).
+- SAFE (input #11): review cadence parsed as i64 and bounded 1..365 by `validate_cadence`.
+- SAFE (input #12): status parsed against active/paused/retired enum.
+- SAFE (input #13): review date parsed/canonicalized by `validate_date`.
+- SAFE (input #14): verdict parsed against green/amber/red enum.
+- SAFE (input #15): report path stored in signed payload; line-break/NUL validation added (VULN-004 fix); JSON encode escapes.
+- SAFE (input #16): next-review date parsed/canonicalized by `validate_date`.
+- SAFE (input #17): findings bounded count 100; line-break/NUL validation added (VULN-004 fix); JSON encode escapes.
+- CANDIDATE (input #18): CLI `--program` reaches `validate_command` then `run_command`; wrapper programs can launch shell interpreters via arguments (VULN-003).
+- CANDIDATE (input #19): CLI `--arg` reaches `validate_command` then `run_command`; shell interpreter arguments bypass program-only validation (VULN-003).
+- SAFE (input #20): timeout parsed as u64 and bounded 1..3600; multiplication fits u64.
+- SAFE (input #21): deployment id looked up in app deployments; no sink.
+- SAFE (input #26): state path is local CLI operator path; file read/write intended; no shell.
+- SAFE (input #27): json flag selects output encoding; JSON encode escapes.
+- SAFE (input #28): record-only flag selects recorded deployment path; no process execution.
+- SAFE (input #29): pqc-host-key flag adds fixed ssh option; no user data interpolation.
+- SAFE (input #30): help flag returns static usage text.
+- DESIGN-INTENT (input #31): HOME selects default local state path; deployment-local config.
+- SAFE (input #32): state file path is local operator input; load/save intended.
+- CANDIDATE (input #33): registry `review_cadence_days` loaded without validation and reaches `std.time.add_days` in record_review (VULN-001).
+- CANDIDATE (input #34): registry `deployments[].program` reaches rollback `run_command` without `validate_command` (VULN-002).
+- CANDIDATE (input #35): registry `deployments[].args` reaches rollback `run_command` without `validate_command` (VULN-002).
+- CANDIDATE (input #36): registry `last_review_report` reaches signed payload; newline ambiguity allows tampering signed metadata (VULN-004).
+- CANDIDATE (input #37): registry `findings` reaches signed payload; newline ambiguity allows tampering signed metadata (VULN-004).
+- SAFE (input #38): signature base64 decoded, length checked (3309), verified by OpenSSL ML-DSA-65.
+- SAFE (input #39): public key base64 decoded, length checked (1952), used for ML-DSA-65 verify.
+- SAFE (input #40): algorithm must equal ML-DSA-65; mismatch fails closed.
+- SAFE (input #41): verdict must be Some(Green) for deploy; amber/red/missing fail closed.
+- SAFE (input #42): reviewed revision must equal deploy revision; mismatch fails closed.
+- SAFE (input #43): next review date parsed; invalid returns error; signature payload binds it.
+- SAFE (input #44): registry source_path used as process cwd; no shell; invalid cwd fails process start.
+- SAFE (input #45): registry health_url validated by `validate_url` before curl argv.
+- SAFE (input #46): deployment status checked for rollback gate (succeeded/recorded only).
+- SAFE (input #47): deployment id looked up; no sink.
+- SAFE (input #48): deployment revision used for rollback id; no sink.
+- SAFE (input #49): app id looked up; no sink.
+- SAFE (input #50): app name stored/displayed; JSON encode escapes.
+- SAFE (input #51): app language stored/displayed; JSON encode escapes.
+- SAFE (input #52): repo_url stored/displayed; JSON encode escapes.
+- SAFE (input #53): deploy_target stored/displayed; JSON encode escapes.
+- SAFE (input #54): app status stored/displayed; JSON encode escapes.
+- SAFE (input #55): active_deployment_id stored/displayed; JSON encode escapes.
+- SAFE (input #56): last_review_date included in signed payload; signature binds it.
+- SAFE (input #57): last_review_report included in signed payload; line-break validation added (VULN-004 fix).
+- SAFE (input #58): last_health_status stored/displayed; JSON encode escapes.
+- SAFE (input #61): deploy/rollback stdout capped at 8000 bytes and stored/displayed; JSON encode escapes.
+- SAFE (input #62): deploy/rollback stderr capped at 8000 bytes and stored/displayed; JSON encode escapes.
+- SAFE (input #63): health curl stdout parsed as integer HTTP code; stored/displayed; JSON encode escapes.
+- SAFE (input #64): health curl stderr capped at 8000 bytes and stored/displayed; JSON encode escapes.
+- SAFE (input #66): public key bytes copied into fixed 1952 array after length check; FFI verify.
+- SAFE (input #67): signature bytes copied into fixed 3309 array after length check; FFI verify.
+- SAFE (input #68): review payload built from validated fields; signed by ML-DSA-65.
+- SAFE (input #69): private key generated by OpenSSL ML-DSA-65 keygen; not attacker input.
+- SAFE (input #70): CLI reads argv only; no stdin input path exists.

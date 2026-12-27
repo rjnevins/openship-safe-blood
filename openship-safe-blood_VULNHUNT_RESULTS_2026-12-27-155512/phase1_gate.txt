@@ -1,0 +1,2 @@
+WARN P1-NO-PACK inputs_scaffold.md:0 no pack matched this repository; thin check skipped | fix: recon still enumerates inputs by hand
+inputs: scaffold 0 / inventoried 70

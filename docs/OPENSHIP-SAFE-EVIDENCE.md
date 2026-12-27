@@ -31,11 +31,14 @@
 ## Verification of OpenShip Safe
 
 - `blood check`: ok under Blood 0.0.19 and 0.0.24.
-- `blood test`: 51 tests passed (core, store, CLI, PQC) under Blood 0.0.24; 49 tests passed under Blood 0.0.19 before the PQC update.
-- `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
+- `blood test`: 57 tests passed (core, store, CLI, PQC) under Blood 0.0.24; 49 tests passed under Blood 0.0.19 before the PQC update.
+- `blood lint`: 0 findings; `blood lint --dead`: 0 dead definitions.
 - `blood build openship.cli.main -o ./openship-safe`: built successfully.
 - Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.
 - End-to-end `scripts/e2e.sh`: JSON list/show output, ML-DSA-65 review signature assertion, help exit 0, review gate, record-only and command deploy, rollback, failed deploy/logs, health unhealthy exit, missing trust exit 3, `--pqc-host-key` missing-trust exit 3, option-injection host exit 2, shell-program deploy exit 2, tampered-review deploy exit 3.
 - Review fixes: JSON mode now emits command JSON instead of only `ok/exitCode`; JSON error responses are encoded with `std.json.encode`; `--help` exits 0 with usage; SSH host/user validation rejects option injection; trust file must be absolute; deploy rejects shell interpreters; source paths reject `..` traversal segments.
+- VulnHunter audit (2026-12-27): 4 confirmed Low findings fixed and verified (registry cadence overflow trap, rollback command validation bypass, wrapper shell-interpreter validation bypass, signed review payload newline ambiguity); report in `openship-safe-blood_VULNHUNT_RESULTS_2026-12-27-155512/README.md`, summary in `docs/VULNHUNTER-AUDIT.md`. Gates phase 1 `NOT ENFORCED (scaffold 0 rows; no Blood pack matched)`, phases 2/2b/3/4 `PASS`; all four exploit tests PASS.
+- Post-fix live CLI probes: tampered cadence rejected exit 2; tampered rollback shell command rejected exit 2; wrapper shell payloads rejected exit 2; tampered signed review payload rejected exit 3.
+- Freefall CLI walkthrough (2026-12-27): `--capture-backend mss` with local `openai-compatible:qwen4-35b-q5` completed dry-run and live-mode runs; Freefall.app MCP `freefall_observe` remains blocked by missing Freefall.app Screen Recording/Accessibility permissions, while CLI `mss` capture fallback works.
 - Source-only strict RepoBeagle scan of current source snapshot at revision `79d33bf` (docs excluded, privacy checks skipped): YELLOW, 0 critical/high/medium, 1 low finding (`Coverage-low`: only 10.0% of source bytes inspected; Blood and C FFI shim have limited language-aware coverage). Privacy-enabled scan: YELLOW, 0 critical/high, 4 low findings (`pii-email` example.test, `data-retention`, `privacy-doc`, `Coverage-low`). Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json` and `openship-safe-source-privacy.json`.
 - Full OpenShip Graphify graph saved at `~/.local/share/pal-app-audits/openship-v2.1.2-graph.json`; stats at `openship-v2.1.2-graph-stats.json`.

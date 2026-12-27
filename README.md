@@ -55,10 +55,16 @@ Default state file: `~/.local/share/openship-safe/apps.json` (override with `--s
 
 `scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, smoke-tests it against a temporary state file, and runs `scripts/e2e.sh` end-to-end checks (JSON output, ML-DSA-65 review signature, review gate, deploy/rollback, failed deploy/logs, health, host trust fail-closed, PQC host-key flag fail-closed, option-injection rejection, shell-program rejection, tampered-signature deploy rejection).
 
+Post-fix verification (2026-12-27):
+- `blood check` ok; `blood test` 57 picked / 40 executed / 57 passed; `blood lint` 0 findings; `blood lint --dead` 0 dead; `blood build openship.cli.main -o ./openship-safe` ok.
+- `scripts/verify.sh` and `scripts/e2e.sh` pass.
+- VulnHunter audit: 4 confirmed Low findings fixed and verified (registry cadence overflow trap, rollback command validation bypass, wrapper shell-interpreter validation bypass, signed review payload newline ambiguity); report in `openship-safe-blood_VULNHUNT_RESULTS_2026-12-27-155512/README.md`, summary in `docs/VULNHUNTER-AUDIT.md`.
+- Freefall CLI walkthrough with `--capture-backend mss` and local `openai-compatible:qwen4-35b-q5` completed dry-run and live-mode runs; Freefall.app MCP `freefall_observe` remains blocked by missing Freefall.app Screen Recording/Accessibility permissions, while CLI `mss` capture fallback works.
+
 ## Caveats
 
 - Blood 0.0.24 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack. ML-DSA-65 signatures come from OpenSSL 4.1 EVP through a narrow FFI shim (`openship-pqc`), not from Blood's unaudited `std.crypto`.
-- ML-DSA-65 review signatures are tamper-evident local records: the public key is stored alongside the review record, not externally pinned. External trust anchoring of review keys is not implemented.
+- ML-DSA-65 review signatures are tamper-evident local records: the public key is stored alongside the review record, not externally pinned. External trust anchoring of review keys is not implemented. VulnHunter fixed newline ambiguity in the signed payload and added rollback command validation; the stored-key caveat remains documented.
 - `std.Map` is unseeded; CLI flag maps are local and bounded, not exposed to untrusted network input.
 - Graphify's AST extractor has no Blood language rules, so the Graphify evidence in `docs/` is from OpenShip's TypeScript source, not this Blood project.
 - Upstream check (2026-12-26): latest release is `v0.0.24`. The app compiles, tests (51), lints, and builds under 0.0.24; `blood rewrite --to 0.0.24 --from 0.0.23` found no migration changes. App updates applied: explicit `priv` helpers, `leading-dot` rewrite pass, and scripts/docs target 0.0.24. See `docs/BLOOD-UPSTREAM-0.0.24.md`.

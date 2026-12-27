@@ -1,0 +1,64 @@
+# SG-1 LOG trace results
+
+- SAFE (input #1): command branch selection; no arithmetic sink.
+- SAFE (input #2): subcommand branch selection; no arithmetic sink.
+- SAFE (input #3): id validated; no arithmetic sink.
+- SAFE (input #4): name bounded; no arithmetic sink.
+- SAFE (input #5): language bounded; no arithmetic sink.
+- SAFE (input #6): path validated; no arithmetic sink.
+- SAFE (input #7): repo URL stored; no arithmetic sink.
+- SAFE (input #8): revision bounded; no arithmetic sink.
+- SAFE (input #9): deploy-target stored; no arithmetic sink.
+- SAFE (input #10): URL bounded; no arithmetic sink.
+- SAFE (input #11): cadence parsed/bounded via validate_cadence.
+- SAFE (input #12): status enum parse.
+- SAFE (input #13): date parse/canonicalize.
+- SAFE (input #14): verdict enum parse.
+- SAFE (input #15): report path validated for line breaks; signed payload.
+- SAFE (input #16): next-review date parse/canonicalize.
+- SAFE (input #17): findings count bounded; line-break validation.
+- CANDIDATE (input #18): wrapper program can launch shell interpreter (VULN-003).
+- CANDIDATE (input #19): shell interpreter argument bypasses validation (VULN-003).
+- SAFE (input #20): timeout bounded 1..3600; multiplication fits u64.
+- SAFE (input #21): deployment lookup; no arithmetic sink.
+- SAFE (input #26): state path local; no arithmetic sink.
+- SAFE (input #27): json flag; no arithmetic sink.
+- SAFE (input #28): record-only flag; no arithmetic sink.
+- SAFE (input #29): pqc-host-key flag; no arithmetic sink.
+- SAFE (input #30): help flag; no arithmetic sink.
+- DESIGN-INTENT (input #31): HOME local env path.
+- SAFE (input #32): state path local.
+- CANDIDATE (input #33): registry cadence reaches unchecked `std.time.add_days` (VULN-001).
+- CANDIDATE (input #34): rollback command validation bypass (VULN-002).
+- CANDIDATE (input #35): rollback command validation bypass (VULN-002).
+- CANDIDATE (input #36): signed payload newline ambiguity (VULN-004).
+- CANDIDATE (input #37): signed payload newline ambiguity (VULN-004).
+- SAFE (input #38): signature base64/length checked; FFI verify.
+- SAFE (input #39): public key base64/length checked; FFI verify.
+- SAFE (input #40): algorithm exact check.
+- SAFE (input #41): verdict gate.
+- SAFE (input #42): revision gate.
+- SAFE (input #43): next review date parse; signature binds.
+- SAFE (input #44): source_path cwd; no arithmetic sink.
+- SAFE (input #45): health URL validated.
+- SAFE (input #46): deployment status gate.
+- SAFE (input #47): deployment id lookup.
+- SAFE (input #48): deployment revision lookup.
+- SAFE (input #49): app id lookup.
+- SAFE (input #50): app name display.
+- SAFE (input #51): app language display.
+- SAFE (input #52): repo URL display.
+- SAFE (input #53): deploy target display.
+- SAFE (input #54): app status display.
+- SAFE (input #55): active deployment display.
+- SAFE (input #56): review date signed payload.
+- SAFE (input #57): review report signed payload; line-break validation.
+- SAFE (input #58): health status display.
+- SAFE (input #61): stdout capped/stored.
+- SAFE (input #62): stderr capped/stored.
+- SAFE (input #63): HTTP code parsed integer.
+- SAFE (input #64): stderr capped/stored.
+- SAFE (input #66): public key bytes length checked.
+- SAFE (input #67): signature bytes length checked.
+- SAFE (input #68): payload signed.
+- SAFE (input #69): private key generated.
