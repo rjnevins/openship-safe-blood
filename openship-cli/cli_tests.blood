@@ -483,6 +483,94 @@ test "deploy rejects shell interpreter program" {
     }
 }
 
+test "deploy rejects shell interpreter in wrapper arguments" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test, openship.pqc.PqcNative } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--program", "env",
+            "--arg", "/bin/sh",
+            "--arg", "-c",
+            "--arg", "id",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "tampered registry cadence rejected cleanly" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test, openship.pqc.PqcNative } {
+        expect_ok(base_register_args())?
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry.clone(), "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        let tampered: openship.core.AppEntry = openship.core.AppEntry { review_cadence_days: 9223372036854775807i64, ..app }
+        openship.store.save_registry("/state/apps.json", openship.store.replace_app(registry, tampered))?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "review", "finhub-rust",
+            "--date", "2026-12-22",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--verdict", "green",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "rollback rejects tampered shell interpreter command" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test, openship.pqc.PqcNative } {
+        expect_ok(base_register_args())?
+        expect_ok(review_green_args())?
+        expect_ok([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])?
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry.clone(), "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        let d: openship.core.DeploymentRecord = app.deployments[0u64].clone()
+        let tampered_d: openship.core.DeploymentRecord = openship.core.DeploymentRecord { program: "/bin/sh", args: ["-c", "id"], ..d }
+        let tampered_app: openship.core.AppEntry = openship.core.AppEntry { deployments: [tampered_d], ..app }
+        openship.store.save_registry("/state/apps.json", openship.store.replace_app(registry, tampered_app))?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "rollback", "finhub-rust",
+            "--deployment", "finhub-rust-1-e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(.Usage { .. }) => true, _ => false }
+    }
+}
+
+test "tampered signed review payload ambiguity is rejected" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test, openship.pqc.PqcNative } {
+        expect_ok(base_register_args())?
+        let args: Vec<str> = review_green_args()
+        args.push("--finding")
+        args.push("2027-02-01")
+        args.push("--finding")
+        args.push("F")
+        expect_ok(args)?
+        let registry: openship.core.AppRegistry = openship.store.load_registry("/state/apps.json")?
+        let app: openship.core.AppEntry = openship.store.find_app(registry.clone(), "finhub-rust") ?? openship.core.AppEntry { id: "", name: "", language: "", source_path: "" }
+        let tampered: openship.core.AppEntry = openship.core.AppEntry {
+            last_review_report: "${app.last_review_report.clone()}\n${app.next_review_date.clone()}",
+            next_review_date: app.findings[0u64].clone(),
+            findings: app.findings.slice(1u64, app.findings.len()),
+            ..app
+        }
+        openship.store.save_registry("/state/apps.json", openship.store.replace_app(registry, tampered))?
+        let res: std.Result<(u8, str), CliError> = run_cli([
+            "app", "deploy", "finhub-rust",
+            "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+            "--record-only",
+            "--state", "/state/apps.json",
+        ])
+        assert match res { .Err(.Blocked { .. }) => true, _ => false }
+    }
+}
+
 test "default state path uses HOME" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Env.Test, openship.pqc.PqcNative } {
         std.sys.Env.Test.set("HOME", "/home/rj")

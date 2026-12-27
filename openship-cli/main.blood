@@ -512,10 +512,24 @@ priv fn record_review(
         .Err(e) => return .Err(core_to_cli(e)),
     }
     let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
+    match openship.core.validate_cadence(app.review_cadence_days) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
     let report: str = flag_text(flags, "--report") ?? "".clone()
+    match openship.core.validate_review_report(report.clone()) {
+        .Ok(()) => (),
+        .Err(e) => return .Err(core_to_cli(e)),
+    }
     let findings: Vec<str> = repeated_values(repeated, "--finding")
     if findings.len() > openship.core.MAX_FINDINGS {
         return .Err(.Usage { message: "Too many findings; the limit is ${openship.core.MAX_FINDINGS}." })
+    }
+    for i in 0..findings.len() {
+        match openship.core.validate_review_finding(findings[i].clone()) {
+            .Ok(()) => (),
+            .Err(e) => return .Err(core_to_cli(e)),
+        }
     }
     let next_text: Option<str> = flag_text(flags, "--next-review")
     let next_date: str = match next_text {
@@ -633,6 +647,12 @@ priv fn rollback_app(
     let target: openship.core.DeploymentRecord = match openship.core.check_rollback_gate(app.clone(), deployment_id.clone()) {
         .Ok(d) => d,
         .Err(e) => return .Err(core_to_cli(e)),
+    }
+    if !target.program.is_empty() {
+        match openship.core.validate_command(target.program.clone(), target.args.clone()) {
+            .Ok(()) => (),
+            .Err(e) => return .Err(core_to_cli(e)),
+        }
     }
     let timeout_secs: u64 = parse_timeout(flags)?
     let now: str = now_rfc3339()

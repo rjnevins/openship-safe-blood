@@ -180,6 +180,15 @@ priv fn is_shell_program(program: str) -> bool {
     false
 }
 
+priv fn arg_has_shell_interpreter(arg: str) -> bool {
+    for token in std.text.split_whitespace(arg.clone()) {
+        if is_shell_program(token.clone()) {
+            return true
+        }
+    }
+    false
+}
+
 pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreError> {
     let p: str = program.trim()
     if p.is_empty() {
@@ -197,6 +206,9 @@ pub fn validate_command(program: str, args: Vec<str>) -> std.Result<(), CoreErro
     for a in args {
         if a.contains("\0") {
             return .Err(.InvalidCommand { message: "Deploy argument must not contain a NUL byte." })
+        }
+        if arg_has_shell_interpreter(a.clone()) {
+            return .Err(.InvalidCommand { message: "Deploy argument must not launch a shell interpreter; use program + argv directly." })
         }
     }
     .Ok(())
@@ -224,6 +236,22 @@ pub fn validate_ssh_user(user: str) -> std.Result<(), CoreError> {
     .Ok(())
 }
 
+/// Validate review report path text so it cannot introduce newline ambiguity into the signed payload.
+pub fn validate_review_report(report: str) -> std.Result<(), CoreError> {
+    if report.contains("\n") || report.contains("\r") || report.contains("\0") {
+        return .Err(.InvalidPath { message: "Review report path must not contain line breaks or NUL bytes." })
+    }
+    .Ok(())
+}
+
+/// Validate review finding text so it cannot introduce newline ambiguity into the signed payload.
+pub fn validate_review_finding(text: str) -> std.Result<(), CoreError> {
+    if text.contains("\n") || text.contains("\r") || text.contains("\0") {
+        return .Err(.InvalidManifest { message: "Review finding must not contain line breaks or NUL bytes." })
+    }
+    .Ok(())
+}
+
 /// Canonical payload signed by ML-DSA-65 for a recorded review.
 pub fn review_signature_payload(app: AppEntry) -> str {
     let verdict: str = match app.last_review_verdict {
@@ -241,6 +269,14 @@ pub fn verify_review_signature(app: AppEntry) -> std.Result<(), CoreError> needs
     }
     if app.last_review_signature_alg != "ML-DSA-65" {
         return .Err(.ReviewSignatureInvalid { message: "Review signature algorithm is not ML-DSA-65." })
+    }
+    if app.last_review_report.contains("\n") || app.last_review_report.contains("\r") || app.last_review_report.contains("\0") {
+        return .Err(.ReviewSignatureInvalid { message: "Review report path contains line breaks or NUL bytes; signed payload is ambiguous." })
+    }
+    for finding in app.findings {
+        if finding.contains("\n") || finding.contains("\r") || finding.contains("\0") {
+            return .Err(.ReviewSignatureInvalid { message: "Review finding contains line breaks or NUL bytes; signed payload is ambiguous." })
+        }
     }
     let pub_bytes: Vec<u8> = try { std.enc.base64_decode_vec(app.last_review_signature_key.clone(), .Standard)? } catch { std.Malformed { .. } => return .Err(.ReviewSignatureInvalid { message: "Review public key is not valid base64." }) }
     let sig_bytes: Vec<u8> = try { std.enc.base64_decode_vec(app.last_review_signature.clone(), .Standard)? } catch { std.Malformed { .. } => return .Err(.ReviewSignatureInvalid { message: "Review signature is not valid base64." }) }
