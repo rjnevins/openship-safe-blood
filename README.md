@@ -1,13 +1,14 @@
 # OpenShip Safe — Blood app control plane
 
-A fail-closed, local app-management CLI built in Blood (0.0.24 pre-alpha; originally built on 0.0.19). It is a safe replacement for the OpenShip v2.1.2 paths that were held after review: it does not mutate the operator's default SSH `known_hosts`, does not use a Docker socket, does not run shell deploy commands, and does not depend on the vulnerable JS dependency chain.
+A fail-closed, local app-management CLI built in Blood (0.0.24 pre-alpha; originally built on 0.0.19). It is a safe replacement for the OpenShip v2.1.2 paths that were held after review: it does not mutate the operator's default SSH `known_hosts`, does not use a Docker socket, does not run shell deploy commands, and does not depend on the vulnerable JS dependency chain. Post-quantum update: review records are signed with ML-DSA-65 through OpenSSL 4.1 EVP, and host verification enforces hybrid ML-KEM SSH key exchange.
 
 ## Layout
 
-- `openship-core` — app register, review verdicts, validation, deploy/rollback gates.
+- `openship-core` — app register, review verdicts, validation, deploy/rollback gates, ML-DSA-65 review signature verification.
+- `openship-pqc` — OpenSSL 4.1 EVP FFI bindings for ML-DSA-65 key generation, signing, and verification.
 - `openship-store` — JSON persistence for the app register and deployment history.
 - `openship-cli` — CLI commands: `app list/show/register/review/deploy/rollback/health/logs`, `host verify`.
-- `docs/` — Graphify and REA evidence from OpenShip v2.1.2, plus safety decisions.
+- `docs/` — Graphify and REA evidence from OpenShip v2.1.2, upstream Blood notes, PQC upgrade notes, and safety decisions.
 
 ## Commands
 
@@ -37,26 +38,28 @@ openship-safe app rollback <id> --deployment <id> [--state <path>] [--json]
 openship-safe app health <id> [--state <path>] [--json]
 openship-safe app logs <id> [--deployment <id>] [--state <path>] [--json]
 openship-safe host verify --host <host> --user <user> --trust-file <path>
-    [--port <port>] [--state <path>] [--json]
+    [--port <port>] [--pqc-host-key] [--state <path>] [--json]
 ```
 
 Default state file: `~/.local/share/openship-safe/apps.json` (override with `--state`).
 
 ## Safety properties
 
-1. **Fail-closed SSH trust.** `host verify` requires an existing non-empty pinned trust file, uses `ssh -F /dev/null` with `StrictHostKeyChecking=yes` and `UserKnownHostsFile=<pinned>`, and never runs `ssh-keyscan` or `ssh-keygen -R`. It does not touch `~/.ssh/known_hosts`.
-2. **Review gate.** Deploy is allowed only when the app has a recorded green review of the exact revision. Missing review, amber/red verdict, or revision mismatch returns exit code 3.
+1. **Fail-closed SSH trust with PQC KEX.** `host verify` requires an existing non-empty pinned trust file, uses `ssh -F /dev/null` with `StrictHostKeyChecking=yes` and `UserKnownHostsFile=<pinned>`, forces `KexAlgorithms=mlkem768x25519-sha256` (hybrid ML-KEM-768 + X25519), and never runs `ssh-keyscan` or `ssh-keygen -R`. It does not touch `~/.ssh/known_hosts`. `--pqc-host-key` additionally forces `HostKeyAlgorithms=ssh-mldsa44-ed25519` (hybrid ML-DSA-44 + Ed25519) and fails closed if the host does not offer it.
+2. **PQC-signed review gate.** `app review` generates an ML-DSA-65 keypair, signs the canonical review payload, and stores the signature, public key, and algorithm with the review record. Deploy is allowed only when the app has a recorded green review of the exact revision and a valid ML-DSA-65 signature; missing review, amber/red verdict, revision mismatch, missing signature, or tampered signature returns exit code 3.
 3. **No shell deploy.** Deploy commands are a program plus argv array through `std.sys.Process`, bounded by timeout; no shell interpolation.
 4. **Retained rollback.** Successful/recorded deployments retain their command/revision. Rollback restores a retained release; a failed rollback leaves the current active deployment intact.
 5. **Atomic local state.** Registry writes go through `std.sys.write_text` (atomic replacement) and decode failures fail closed.
 
 ## Verification
 
-`scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, smoke-tests it against a temporary state file, and runs `scripts/e2e.sh` end-to-end checks (JSON output, review gate, deploy/rollback, failed deploy/logs, health, host trust fail-closed, option-injection rejection, shell-program rejection).
+`scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, smoke-tests it against a temporary state file, and runs `scripts/e2e.sh` end-to-end checks (JSON output, ML-DSA-65 review signature, review gate, deploy/rollback, failed deploy/logs, health, host trust fail-closed, PQC host-key flag fail-closed, option-injection rejection, shell-program rejection, tampered-signature deploy rejection).
 
 ## Caveats
 
-- Blood 0.0.24 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack.
+- Blood 0.0.24 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack. ML-DSA-65 signatures come from OpenSSL 4.1 EVP through a narrow FFI shim (`openship-pqc`), not from Blood's unaudited `std.crypto`.
+- ML-DSA-65 review signatures are tamper-evident local records: the public key is stored alongside the review record, not externally pinned. External trust anchoring of review keys is not implemented.
 - `std.Map` is unseeded; CLI flag maps are local and bounded, not exposed to untrusted network input.
 - Graphify's AST extractor has no Blood language rules, so the Graphify evidence in `docs/` is from OpenShip's TypeScript source, not this Blood project.
-- Upstream check (2026-12-26): latest release is `v0.0.24`. The app compiles, tests (49), lints, and builds under 0.0.24; `blood rewrite --to 0.0.24 --from 0.0.23` found no migration changes. App updates applied: explicit `priv` helpers, `leading-dot` rewrite pass, and scripts/docs target 0.0.24. See `docs/BLOOD-UPSTREAM-0.0.24.md`.
+- Upstream check (2026-12-26): latest release is `v0.0.24`. The app compiles, tests (51), lints, and builds under 0.0.24; `blood rewrite --to 0.0.24 --from 0.0.23` found no migration changes. App updates applied: explicit `priv` helpers, `leading-dot` rewrite pass, and scripts/docs target 0.0.24. See `docs/BLOOD-UPSTREAM-0.0.24.md`.
+- PQC update (2026-12-27): `openship-pqc` FFI package added; review records signed with ML-DSA-65 and deploy gate verifies signature; host verify enforces hybrid ML-KEM KEX and optional ML-DSA host key. Current mac16/mac48 sshd configs offer classical host keys (ecdsa-sha2-nistp384/ssh-ed25519), so `--pqc-host-key` fails closed until those daemons offer `ssh-mldsa44-ed25519`. See `docs/PQC-UPGRADE.md`.

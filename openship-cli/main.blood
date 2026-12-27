@@ -15,7 +15,7 @@ pub const USAGE: str = r#"Usage:
   openship-safe app health <id> [--state <path>] [--json]
   openship-safe app logs <id> [--deployment <id>] [--state <path>] [--json]
   openship-safe host verify --host <host> --user <user> --trust-file <path>
-      [--port <port>] [--state <path>] [--json]"#
+      [--port <port>] [--pqc-host-key] [--state <path>] [--json]"#
 
 pub const EXIT_DONE: u8 = 0u8
 pub const EXIT_FAILED: u8 = 1u8
@@ -63,7 +63,7 @@ pub fn parse_args(argv: Vec<str>) -> std.Result<ParsedArgs, CliError> {
         "--next-review", "--program", "--timeout", "--deployment", "--host", "--user",
         "--trust-file", "--port", "--state",
     ]
-    let boolean: Vec<str> = ["--json", "--record-only", "--help"]
+    let boolean: Vec<str> = ["--json", "--record-only", "--pqc-host-key", "--help"]
     let repeated_names: Vec<str> = ["--arg", "--finding"]
     let positional: Vec<str> = Vec.new<str>()
     let flags: Map<str, str> = Map.new<str, str>()
@@ -158,6 +158,8 @@ priv fn core_to_cli(e: openship.core.CoreError) -> CliError {
         .ReviewRequired { message } => .Blocked { message: message.clone() },
         .RevisionMismatch { message } => .Blocked { message: message.clone() },
         .ReviewNotGreen { message } => .Blocked { message: message.clone() },
+        .ReviewSignatureRequired { message } => .Blocked { message: message.clone() },
+        .ReviewSignatureInvalid { message } => .Blocked { message: message.clone() },
         .DeploymentNotFound { message } => .Blocked { message: message.clone() },
         .NoActiveDeployment { message } => .Blocked { message: message.clone() },
     }
@@ -300,6 +302,7 @@ pub struct HostVerifyResult {
     pub port: u64,
     pub trust_file: str,
     pub verified: bool,
+    pub pqc_host_key: bool,
     pub detail: str,
 }
 
@@ -347,6 +350,7 @@ priv fn app_show_text(app: openship.core.AppEntry) -> str {
         "review-cadence-days: ${app.review_cadence_days}".clone(),
         "last-review: ${app.last_review_date.clone()} ${app.last_review_revision.clone()} ${verdict.clone()}".clone(),
         "last-review-report: ${app.last_review_report.clone()}".clone(),
+        "last-review-signature: ${app.last_review_signature_alg.clone()} (${app.last_review_signature.len()} b64 chars)".clone(),
         "next-review: ${app.next_review_date.clone()}".clone(),
         "active-deployment: ${app.active_deployment_id.clone()}".clone(),
         "deployments: ${app.deployments.len()}".clone(),
@@ -451,6 +455,9 @@ priv fn register_app(
             last_review_verdict: old.last_review_verdict.clone(),
             last_review_report: old.last_review_report.clone(),
             next_review_date: old.next_review_date.clone(),
+            last_review_signature: old.last_review_signature.clone(),
+            last_review_signature_key: old.last_review_signature_key.clone(),
+            last_review_signature_alg: old.last_review_signature_alg.clone(),
             findings: old.findings.clone(),
             status,
             deployments: old.deployments.clone(),
@@ -485,7 +492,7 @@ priv fn record_review(
     id: str,
     flags: Map<str, str>,
     repeated: Map<str, Vec<str>>,
-) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Clock } {
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Clock, openship.pqc.PqcNative } {
     let date_text: Option<str> = flag_text(flags, "--date")
     let revision_text: Option<str> = flag_text(flags, "--revision")
     let verdict_text: Option<str> = flag_text(flags, "--verdict")
@@ -533,7 +540,18 @@ priv fn record_review(
         updated_at: now.clone(),
         ..app
     }
-    .Ok(openship.store.replace_app(registry, updated))
+    let payload: str = openship.core.review_signature_payload(updated.clone())
+    let kp: openship.pqc.MlDsaKeypair = try { openship.pqc.mldsa65_keygen()? } catch { _ => return .Err(.Unreachable { message: "PQC review key generation failed." }) }
+    let sig: openship.pqc.MlDsaSignature = try { openship.pqc.mldsa65_sign(kp.private_key, std.bytes.of_str(payload.clone()))? } catch { _ => return .Err(.Unreachable { message: "PQC review signing failed." }) }
+    let sig_b64: str = std.enc.base64_str(sig.signature, .Standard)
+    let pub_b64: str = std.enc.base64_str(kp.public_key, .Standard)
+    let signed: openship.core.AppEntry = openship.core.AppEntry {
+        last_review_signature: sig_b64.clone(),
+        last_review_signature_key: pub_b64.clone(),
+        last_review_signature_alg: "ML-DSA-65".clone(),
+        ..updated
+    }
+    .Ok(openship.store.replace_app(registry, signed))
 }
 
 priv fn deploy_app(
@@ -541,7 +559,7 @@ priv fn deploy_app(
     id: str,
     flags: Map<str, str>,
     repeated: Map<str, Vec<str>>,
-) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Process, std.sys.Clock } {
+) -> std.Result<openship.core.AppRegistry, CliError> needs { std.sys.Process, std.sys.Clock, openship.pqc.PqcNative } {
     let revision_text: Option<str> = flag_text(flags, "--revision")
     let .Some(revision_value) = revision_text else { return .Err(.Usage { message: "--revision is required." }) }
     let app: openship.core.AppEntry = find_app_or_fail(registry.clone(), id.clone())?
@@ -778,6 +796,13 @@ priv fn host_verify(
     std.sys.arg(mut cmd, "IdentitiesOnly=yes")
     std.sys.arg(mut cmd, "-o")
     std.sys.arg(mut cmd, "ConnectTimeout=10")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, "KexAlgorithms=mlkem768x25519-sha256")
+    let pqc_host_key: bool = has_flag(flags.clone(), "--pqc-host-key")
+    if pqc_host_key {
+        std.sys.arg(mut cmd, "-o")
+        std.sys.arg(mut cmd, "HostKeyAlgorithms=ssh-mldsa44-ed25519")
+    }
     std.sys.arg(mut cmd, "-p")
     std.sys.arg(mut cmd, std.text.show(port))
     std.sys.arg(mut cmd, "${user.clone()}@${host.clone()}")
@@ -790,11 +815,17 @@ priv fn host_verify(
         .Unknown => -1i64,
     }
     let verified: bool = code == 0i64 && !out.timed_out
-    let detail: str = if verified { "Pinned host key verified; existing trust was not modified.".clone() } else if out.timed_out { "Host verification timed out.".clone() } else { cap_text(out.stderr.clone(), 8000u64) }
+    let detail: str = if verified {
+        if pqc_host_key {
+            "PQC hybrid ML-KEM KEX and ML-DSA host key verified; existing trust was not modified.".clone()
+        } else {
+            "PQC hybrid ML-KEM KEX enforced; pinned host key verified; existing trust was not modified.".clone()
+        }
+    } else if out.timed_out { "Host verification timed out.".clone() } else { cap_text(out.stderr.clone(), 8000u64) }
     if !verified {
         return .Err(.Blocked { message: "Host verification failed: ${detail.clone()}" })
     }
-    .Ok(HostVerifyResult { host, user, port, trust_file, verified, detail })
+    .Ok(HostVerifyResult { host, user, port, trust_file, verified, pqc_host_key, detail })
 }
 
 priv fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -823,7 +854,7 @@ priv fn emit_result(result: std.Result<(u8, str), CliError>, json: bool) -> u8 n
     }
 }
 
-pub fn run_cli(argv: Vec<str>) -> std.Result<(u8, str), CliError> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+pub fn run_cli(argv: Vec<str>) -> std.Result<(u8, str), CliError> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, openship.pqc.PqcNative } {
     let parsed: ParsedArgs = parse_args(argv)?
     if has_flag(parsed.flags.clone(), "--help") {
         return .Ok((EXIT_DONE, USAGE.clone()))
@@ -923,13 +954,13 @@ pub fn run_cli(argv: Vec<str>) -> std.Result<(u8, str), CliError> needs { std.sy
             return .Err(.Usage { message: "host needs the verify subcommand." })
         }
         let result: HostVerifyResult = host_verify(parsed.flags.clone())?
-        let out: str = if json { std.json.encode(result.clone()) } else { "host: ${result.host.clone()}\nuser: ${result.user.clone()}\nport: ${result.port}\ntrust-file: ${result.trust_file.clone()}\nverified: ${std.text.show(result.verified)}\ndetail: ${result.detail.clone()}" }
+        let out: str = if json { std.json.encode(result.clone()) } else { "host: ${result.host.clone()}\nuser: ${result.user.clone()}\nport: ${result.port}\ntrust-file: ${result.trust_file.clone()}\nverified: ${std.text.show(result.verified)}\npqc-host-key: ${std.text.show(result.pqc_host_key)}\ndetail: ${result.detail.clone()}" }
         return .Ok((EXIT_DONE, out))
     }
     .Err(.Usage { message: "Unknown command ${command.clone()}." })
 }
 
-pub fn cli_entry() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+pub fn cli_entry() -> u8 needs { std.sys.Host, openship.pqc.PqcNative } fails { std.sys.IoError } {
     let argv: Vec<str> = std.os.args()
     let json: bool = argv.contains("--json")
     let result: std.Result<(u8, str), CliError> = run_cli(argv.clone())
@@ -937,5 +968,7 @@ pub fn cli_entry() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
 }
 
 pub fn main() -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
-    cli_entry()?
+    provide { openship.pqc.PqcNative } {
+        cli_entry()?
+    }
 }

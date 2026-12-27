@@ -31,7 +31,15 @@ esac
 
 # Register, review, record-only deploy, command deploy, rollback.
 expect_code 0 "$bin" app register finhub-rust --name "FinHub (Rust)" --language rust --source /Users/rj/Projects/finhub --revision "$rev" --state "$state"
-expect_code 0 "$bin" app review finhub-rust --date 2026-12-22 --revision "$rev" --verdict green --state "$state"
+review_json=$("$bin" app review finhub-rust --date 2026-12-22 --revision "$rev" --verdict green --state "$state" --json)
+case "$review_json" in
+  *'"last_review_signature_alg":"ML-DSA-65"'*) ;;
+  *) echo "Review JSON did not name ML-DSA-65: $review_json" >&2; exit 1 ;;
+esac
+case "$review_json" in
+  *'"last_review_signature":"'*) ;;
+  *) echo "Review JSON did not contain a signature: $review_json" >&2; exit 1 ;;
+esac
 expect_code 0 "$bin" app deploy finhub-rust --revision "$rev" --record-only --state "$state"
 expect_code 0 "$bin" app deploy finhub-rust --revision "$rev" --program git --arg status --state "$state"
 expect_code 0 "$bin" app rollback finhub-rust --deployment "finhub-rust-1-$rev" --state "$state"
@@ -50,6 +58,7 @@ expect_code 1 "$bin" app health finhub-rust --state "$state"
 
 # Host trust fail-closed and option injection rejection.
 expect_code 3 "$bin" host verify --host server.example.test --user root --trust-file /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-e2e-missing --state "$state"
+expect_code 3 "$bin" host verify --host server.example.test --user root --trust-file /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-e2e-missing --pqc-host-key --state "$state"
 expect_code 2 "$bin" host verify --host -oProxyCommand=id --user root --trust-file /trust/known_hosts --state "$state"
 set +e
 json_err=$("$bin" host verify --host -oProxyCommand=id --user root --trust-file /trust/known_hosts --state "$state" --json 2>/dev/null)
@@ -70,5 +79,19 @@ case "$json_show" in
   *'"id":"finhub-rust"'*) ;;
   *) echo "JSON show did not contain app JSON: $json_show" >&2; exit 1 ;;
 esac
+
+# Tampered signed review blocks deploy.
+python3 - "$state" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as f:
+    registry = json.load(f)
+for app in registry["apps"]:
+    if app["id"] == "finhub-rust":
+        app["last_review_report"] = "/tampered/report.md"
+with open(path, "w") as f:
+    json.dump(registry, f)
+PY
+expect_code 3 "$bin" app deploy finhub-rust --revision "$rev" --record-only --state "$state"
 
 echo "== e2e: OK =="

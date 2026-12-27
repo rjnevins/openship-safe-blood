@@ -2,8 +2,10 @@ Package {
     name: "openship-cli"
     src: "."
     entry: "openship.cli.main"
+    ffi: Ffi {}
     deps: [
         Dep { name: "openship-core" }
         Dep { name: "openship-store" }
+        Dep { name: "openship-pqc", allow_ffi: true }
     ]
 }

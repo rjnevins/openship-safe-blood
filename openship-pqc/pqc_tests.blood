@@ -1,0 +1,24 @@
+namespace openship.pqc
+
+test "ML-DSA-65 sign verify roundtrip" {
+    provide { PqcNative } {
+        let kp = mldsa65_keygen()?
+        let sig = mldsa65_sign(kp.private_key, b"openship pqc message")?
+        assert mldsa65_verify(kp.public_key, sig.signature, b"openship pqc message")?
+    }
+}
+
+test "ML-DSA-65 tampered message fails verify" {
+    provide { PqcNative } {
+        let kp = mldsa65_keygen()?
+        let sig = mldsa65_sign(kp.private_key, b"openship pqc message")?
+        let ok = try {
+            let _ = mldsa65_verify(kp.public_key, sig.signature, b"openship pqc messagX")?
+            false
+        } catch {
+            PqcError.VerifyFailed => true,
+            PqcError.NativeFailure => false,
+        }
+        assert ok
+    }
+}

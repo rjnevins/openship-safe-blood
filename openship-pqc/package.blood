@@ -1,0 +1,28 @@
+/// `openship-pqc`: OpenSSL-backed ML-DSA-65 review-signature primitives.
+Package {
+    name: "openship-pqc"
+    src: "."
+    entry: "openship.pqc.main"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "openship_pqc_mldsa65_keygen",
+            "openship_pqc_mldsa65_sign",
+            "openship_pqc_mldsa65_verify",
+        ]
+        common: Link { libs: ["crypto"] }
+        macos: Link {
+            c_sources: ["pqc_shim.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-I/opt/homebrew/include"]
+            ld_flags: ["-L/opt/homebrew/lib"]
+        }
+        linux: Link {
+            c_sources: ["pqc_shim.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra"]
+        }
+    }
+    batches: [
+        Batch { name: "pqc", include: ["openship-pqc/*.blood"], exclude: ["openship-pqc/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["openship-pqc/*_tests.blood"] }
+    ]
+}

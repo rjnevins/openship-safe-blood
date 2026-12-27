@@ -1,4 +1,6 @@
 Package {
     name: "openship-core"
     src: "."
+    ffi: Ffi {}
+    deps: [Dep { name: "openship-pqc", allow_ffi: true }]
 }

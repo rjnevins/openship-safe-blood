@@ -21,8 +21,8 @@
 
 ## What OpenShip Safe changes
 
-- **No default `known_hosts` mutation.** `host verify` reads a pinned trust file, rejects missing/empty files, runs `ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<pinned> -o IdentitiesOnly=yes -o ConnectTimeout=10`, and fails closed on mismatch. It never runs `ssh-keyscan` or `ssh-keygen -R`.
-- **Review gate before deploy.** Deploy requires a recorded green review of the exact revision. Missing review, amber/red verdict, or revision mismatch blocks deploy (exit 3).
+- **No default `known_hosts` mutation.** `host verify` reads a pinned trust file, rejects missing/empty files, runs `ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<pinned> -o IdentitiesOnly=yes -o ConnectTimeout=10`, forces hybrid ML-KEM KEX (`KexAlgorithms=mlkem768x25519-sha256`), and fails closed on mismatch. It never runs `ssh-keyscan` or `ssh-keygen -R`. `--pqc-host-key` additionally forces ML-DSA hybrid host key (`HostKeyAlgorithms=ssh-mldsa44-ed25519`) and fails closed if unavailable.
+- **PQC-signed review gate before deploy.** Deploy requires a recorded green review of the exact revision and a valid ML-DSA-65 signature. Missing review, amber/red verdict, revision mismatch, missing signature, or tampered signature blocks deploy (exit 3).
 - **No shell deployment.** Deploy commands are `program` + argv array through `std.sys.Process`, with a bounded timeout; no shell interpolation, no Docker socket, no JS dependency chain.
 - **Retained rollback.** Successful/recorded deployments retain their command/revision; rollback re-runs or restores the retained release, and a failed rollback leaves the current active deployment intact.
 - **Plain local state.** App register is JSON at `~/.local/share/openship-safe/apps.json` (or `--state`), written atomically through Blood's `std.sys.write_text`.
@@ -31,11 +31,11 @@
 ## Verification of OpenShip Safe
 
 - `blood check`: ok under Blood 0.0.19 and 0.0.24.
-- `blood test`: 49 tests passed (core, store, CLI) under Blood 0.0.19 and 0.0.24.
+- `blood test`: 51 tests passed (core, store, CLI, PQC) under Blood 0.0.24; 49 tests passed under Blood 0.0.19 before the PQC update.
 - `blood lint`: 0 findings with intentional allow list in `blood-lint.json`.
 - `blood build openship.cli.main -o ./openship-safe`: built successfully.
 - Binary smoke test: register FinHub (Rust), green review, record-only deploy, show, logs, JSON list, and missing-trust-file host verification (exit 3) all behaved as expected.
-- End-to-end `scripts/e2e.sh`: JSON list/show output, help exit 0, review gate, record-only and command deploy, rollback, failed deploy/logs, health unhealthy exit, missing trust exit 3, option-injection host exit 2, shell-program deploy exit 2.
+- End-to-end `scripts/e2e.sh`: JSON list/show output, ML-DSA-65 review signature assertion, help exit 0, review gate, record-only and command deploy, rollback, failed deploy/logs, health unhealthy exit, missing trust exit 3, `--pqc-host-key` missing-trust exit 3, option-injection host exit 2, shell-program deploy exit 2, tampered-review deploy exit 3.
 - Review fixes: JSON mode now emits command JSON instead of only `ok/exitCode`; JSON error responses are encoded with `std.json.encode`; `--help` exits 0 with usage; SSH host/user validation rejects option injection; trust file must be absolute; deploy rejects shell interpreters; source paths reject `..` traversal segments.
 - Source-only strict RepoBeagle scan of current source snapshot at revision `ef2bc72` (docs excluded, privacy checks skipped): GREEN, 0 critical/high/medium/low findings, 5.6% language-aware coverage (Blood extension unsupported). Privacy-enabled scan: YELLOW, 0 critical/high, 3 low privacy findings. Evidence saved at `~/.local/share/pal-app-audits/openship-safe-source.json` and `openship-safe-source-privacy.json`.
 - Full OpenShip Graphify graph saved at `~/.local/share/pal-app-audits/openship-v2.1.2-graph.json`; stats at `openship-v2.1.2-graph-stats.json`.

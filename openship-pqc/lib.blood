@@ -1,0 +1,50 @@
+/// Post-quantum primitives backed by OpenSSL 4.1 EVP implementations.
+/// ML-DSA-65 (FIPS 204) for review-record signatures. Raw key bytes are exposed
+/// only to the validated wrappers; secret material is wiped on return where practical.
+namespace openship.pqc
+
+@derive(Copy)
+pub enum PqcError {
+    NativeFailure,
+    VerifyFailed,
+}
+
+pub const MLDSA65_PUBLIC_KEY_LEN: u64 = 1952
+pub const MLDSA65_SIGNATURE_LEN: u64 = 3309
+
+pub struct MlDsaKeypair {
+    pub public_key: [u8; 1952],
+    pub private_key: [u8; 4032],
+}
+
+pub struct MlDsaSignature {
+    pub signature: [u8; 3309],
+}
+
+pub shareable extern service PqcNative {
+    priv fn mldsa65_keygen(@ptr mut pub: [u8], @ptr mut sk: [u8]) -> i32 = "openship_pqc_mldsa65_keygen";
+    priv fn mldsa65_sign(@ptr mut sig: [u8], @ptr sk: [u8], msg: [u8]) -> i32 = "openship_pqc_mldsa65_sign";
+    priv fn mldsa65_verify(@ptr pub: [u8], @ptr sig: [u8], msg: [u8]) -> i32 = "openship_pqc_mldsa65_verify";
+}
+
+pub fn mldsa65_keygen() -> MlDsaKeypair needs { PqcNative } fails { PqcError } {
+    let pub: [u8; 1952] = [0u8; 1952]
+    let sk: [u8; 4032] = [0u8; 4032]
+    if PqcNative.mldsa65_keygen(mut pub, mut sk) != 1i32 { fail .NativeFailure }
+    MlDsaKeypair { public_key: pub, private_key: sk }
+}
+
+pub fn mldsa65_sign(sk: [u8; 4032], msg: [u8]) -> MlDsaSignature needs { PqcNative } fails { PqcError } {
+    let sig: [u8; 3309] = [0u8; 3309]
+    if PqcNative.mldsa65_sign(mut sig, sk, msg) != 1i32 { fail .NativeFailure }
+    MlDsaSignature { signature: sig }
+}
+
+pub fn mldsa65_verify(pub: [u8; 1952], sig: [u8; 3309], msg: [u8]) -> bool needs { PqcNative } fails { PqcError } {
+    if PqcNative.mldsa65_verify(pub, sig, msg) != 1i32 { fail .VerifyFailed }
+    true
+}
+
+pub fn main() -> u8 {
+    0u8
+}

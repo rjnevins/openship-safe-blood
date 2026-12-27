@@ -15,6 +15,8 @@ pub enum CoreError {
     ReviewRequired { message: str }
     RevisionMismatch { message: str }
     ReviewNotGreen { message: str }
+    ReviewSignatureRequired { message: str }
+    ReviewSignatureInvalid { message: str }
     DeploymentNotFound { message: str }
     NoActiveDeployment { message: str }
     InvalidCommand { message: str }
@@ -222,8 +224,43 @@ pub fn validate_ssh_user(user: str) -> std.Result<(), CoreError> {
     .Ok(())
 }
 
-/// Fail-closed review gate: a deploy requires a green review of the exact revision.
-pub fn check_deploy_gate(app: AppEntry, revision: str) -> std.Result<(), CoreError> {
+/// Canonical payload signed by ML-DSA-65 for a recorded review.
+pub fn review_signature_payload(app: AppEntry) -> str {
+    let verdict: str = match app.last_review_verdict {
+        .Some(v) => Verdict.label(v),
+        .None => "none".clone(),
+    }
+    let findings: str = std.text.join(app.findings.clone(), "\n")
+    "openship-safe-review-v1\n${app.id.clone()}\n${app.last_review_revision.clone()}\n${verdict.clone()}\n${app.last_review_date.clone()}\n${app.last_review_report.clone()}\n${app.next_review_date.clone()}\n${findings.clone()}"
+}
+
+/// Verify the ML-DSA-65 signature stored with a review; fail closed on missing or invalid signatures.
+pub fn verify_review_signature(app: AppEntry) -> std.Result<(), CoreError> needs { openship.pqc.PqcNative } {
+    if app.last_review_signature.is_empty() || app.last_review_signature_key.is_empty() {
+        return .Err(.ReviewSignatureRequired { message: "Review is not PQC-signed; deploy is blocked." })
+    }
+    if app.last_review_signature_alg != "ML-DSA-65" {
+        return .Err(.ReviewSignatureInvalid { message: "Review signature algorithm is not ML-DSA-65." })
+    }
+    let pub_bytes: Vec<u8> = try { std.enc.base64_decode_vec(app.last_review_signature_key.clone(), .Standard)? } catch { std.Malformed { .. } => return .Err(.ReviewSignatureInvalid { message: "Review public key is not valid base64." }) }
+    let sig_bytes: Vec<u8> = try { std.enc.base64_decode_vec(app.last_review_signature.clone(), .Standard)? } catch { std.Malformed { .. } => return .Err(.ReviewSignatureInvalid { message: "Review signature is not valid base64." }) }
+    if pub_bytes.len() != openship.pqc.MLDSA65_PUBLIC_KEY_LEN || sig_bytes.len() != openship.pqc.MLDSA65_SIGNATURE_LEN {
+        return .Err(.ReviewSignatureInvalid { message: "Review signature or public key has the wrong ML-DSA-65 length." })
+    }
+    let pub_arr: [u8; 1952] = [0u8; 1952]
+    let sig_arr: [u8; 3309] = [0u8; 3309]
+    let _ = std.slice.copy_bytes(mut pub_arr, pub_bytes)
+    let _ = std.slice.copy_bytes(mut sig_arr, sig_bytes)
+    let payload: str = review_signature_payload(app.clone())
+    let ok: bool = try { openship.pqc.mldsa65_verify(pub_arr, sig_arr, std.bytes.of_str(payload.clone()))? } catch { _ => return .Err(.ReviewSignatureInvalid { message: "Review signature could not be verified by OpenSSL ML-DSA-65." }) }
+    if !ok {
+        return .Err(.ReviewSignatureInvalid { message: "Review signature does not match the recorded review payload." })
+    }
+    .Ok(())
+}
+
+/// Fail-closed review gate: a deploy requires a green, ML-DSA-65-signed review of the exact revision.
+pub fn check_deploy_gate(app: AppEntry, revision: str) -> std.Result<(), CoreError> needs { openship.pqc.PqcNative } {
     validate_revision(revision)?
     let verdict: Option<Verdict> = app.last_review_verdict
     let .Some(v) = verdict else {
@@ -235,6 +272,7 @@ pub fn check_deploy_gate(app: AppEntry, revision: str) -> std.Result<(), CoreErr
     if v != .Green {
         return .Err(.ReviewNotGreen { message: "Latest review verdict is ${Verdict.label(v)}; only green reviews permit deploy." })
     }
+    verify_review_signature(app)?
     .Ok(())
 }
 

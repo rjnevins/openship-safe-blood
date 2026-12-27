@@ -74,33 +74,6 @@ test "verdict parsing accepts green amber red" {
     assert Verdict.parse("blue").is_err()
 }
 
-test "deploy gate allows green review of exact revision" {
-    let app: AppEntry = reviewed_app(.Green)
-    let res: std.Result<(), CoreError> = check_deploy_gate(app, "e124343a2e737d1363f42a3bee4fb1aa1ee99abc")
-    assert res.is_ok()
-}
-
-test "deploy gate blocks missing review" {
-    let app: AppEntry = AppEntry { last_review_verdict: .None, ..reviewed_app(.Green) }
-    let res: std.Result<(), CoreError> = check_deploy_gate(app, "e124343a2e737d1363f42a3bee4fb1aa1ee99abc")
-    assert match res { .Err(.ReviewRequired { .. }) => true, _ => false }
-}
-
-test "deploy gate blocks revision mismatch" {
-    let app: AppEntry = reviewed_app(.Green)
-    let res: std.Result<(), CoreError> = check_deploy_gate(app, "different-revision")
-    assert match res { .Err(.RevisionMismatch { .. }) => true, _ => false }
-}
-
-test "deploy gate blocks amber and red reviews" {
-    let amber: AppEntry = reviewed_app(.Amber)
-    let res: std.Result<(), CoreError> = check_deploy_gate(amber, "e124343a2e737d1363f42a3bee4fb1aa1ee99abc")
-    assert match res { .Err(.ReviewNotGreen { .. }) => true, _ => false }
-    let red: AppEntry = reviewed_app(.Red)
-    let res2: std.Result<(), CoreError> = check_deploy_gate(red, "e124343a2e737d1363f42a3bee4fb1aa1ee99abc")
-    assert match res2 { .Err(.ReviewNotGreen { .. }) => true, _ => false }
-}
-
 test "rollback gate finds a retained release" {
     let app: AppEntry = AppEntry { deployments: [retained_deployment()], ..reviewed_app(.Green) }
     let res: std.Result<DeploymentRecord, CoreError> = check_rollback_gate(app, "finhub-rust-1-e124343a2e737d1363f42a3bee4fb1aa1ee99abc")

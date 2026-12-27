@@ -15,10 +15,10 @@
 ## Compatibility check of OpenShip Safe
 
 - `BLOOD_TOOLCHAIN=0.0.24 blood check` — ok.
-- `BLOOD_TOOLCHAIN=0.0.24 blood test` — 49 tests passed.
+- `BLOOD_TOOLCHAIN=0.0.24 blood test` — 49 tests passed at upstream check; 51 after the PQC update.
 - `BLOOD_TOOLCHAIN=0.0.24 blood lint` — 0 findings; `--dead` 0 dead.
 - `BLOOD_TOOLCHAIN=0.0.24 blood build openship.cli.main -o ./openship-safe-v24` — built; JSON list output verified.
-- `BLOOD_TOOLCHAIN=0.0.24 blood rewrite --to 0.0.24 --from 0.0.23` — 7 files scanned, 0 files changed; no migration rules apply.
+- `BLOOD_TOOLCHAIN=0.0.24 blood rewrite --to 0.0.24 --from 0.0.23` — 7 files scanned, 0 files changed at upstream check; 9 files scanned, 0 changes after the PQC update.
 - `api-diff.txt` grep for APIs used by the app (`std.sys.Process`, `Command`, `Output`, `Exit`, `Fs`, `Env`, `Stdio`, `Clock`, `Host`, `MemFs`, `write_text`, `std.json.encode/decode`, `std.text`, `std.time`, `std.path`, `std.num`) found no relevant removals/changes.
 - `blood rewrite --pass explicit-visibility` preview found no changes after marking hidden helpers `priv`.
 - `blood rewrite --pass leading-dot --apply` applied; check/test/lint still pass.
