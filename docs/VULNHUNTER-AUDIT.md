@@ -33,10 +33,30 @@ PoCs, executable exploit tests).
 - Project verification: `blood check` ok; `blood test` 57 picked / 40 executed / 57 passed;
   `blood lint` 0 findings; `blood lint --dead` 0 dead; `blood build openship.cli.main -o
   ./openship-safe` ok; `scripts/verify.sh` exit 0; `scripts/e2e.sh` exit 0.
-- Freefall CLI walkthrough (2026-12-27): `--capture-backend mss` with local
-  `openai-compatible:qwen4-35b-q5` completed dry-run and live-mode runs; Freefall.app MCP
-  `freefall_observe` remains blocked by missing Freefall.app Screen Recording/Accessibility
-  permissions, while CLI `mss` capture fallback works.
+- Freefall CLI walkthrough (2026-12-27): with terminal Screen Recording/Accessibility permissions
+  OK, `--capture-backend auto` (screencapturekit) and local `openai-compatible:qwen4-35b-q5`
+  (`FREEFALL_MAX_TOKENS=2048`) opened Terminal and ran OpenShip Safe commands:
+  - `app list --json` -> `{"schema_version":1,"apps":[]}` (session `20261227-161946-88f8f8`)
+  - `app register finhub-rust ...` -> app record JSON (session `20261227-162301-c754f3`)
+  - `app review finhub-rust ... --verdict green` -> green review with ML-DSA-65 signature/key
+    (session `20261227-162607-1d4620`)
+  - `app deploy ... --record-only` -> status `recorded` (session `20261227-162919-0b8339`)
+  - `app rollback ...` -> status `rolled_back` (session `20261227-163110-245a8f`)
+  - `app register ... --health-url http://127.0.0.1:1/health` -> health URL stored
+    (session `20261227-163354-fcfa6f`)
+  - `app health finhub-rust` -> status `unhealthy`, curl error 7 (session `20261227-163607-65acf6`)
+  - `host verify ... --trust-file /tmp/openship-freefall-missing` -> exit 3 blocked, trust file
+    missing (session `20261227-163807-4b24c7`)
+  - `app deploy ... --program git --arg status` -> status `succeeded`, exit 0, stdout git status
+    (session `20261227-164006-82b893`)
+  - `app logs finhub-rust` (session `20261227-164149-a21d3b`) and `app show finhub-rust`
+    (session `20261227-164531-28be69`) ran; state file verified directly after.
+  - Final state file `/tmp/openship-freefall/apps.json`: active deployment
+    `finhub-rust-3-e124343a2e737d1363f42a3bee4fb1aa1ee99abc` (`succeeded`, git status exit 0),
+    deployments recorded/rolled_back/succeeded, last health `unhealthy`, review Green ML-DSA-65.
+  - Freefall.app MCP `freefall_observe` still returns `no screen frame` because Freefall.app's
+    recorded permissions show Screen Recording/Accessibility MISSING; CLI screencapturekit works
+    with terminal permissions OK.
 
 ## Code-quality notes (not confirmed vulnerabilities)
 
