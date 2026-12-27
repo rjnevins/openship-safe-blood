@@ -22,6 +22,7 @@
 - `blood rewrite --to 0.0.24 --from 0.0.23` — 9 files scanned, 0 migration changes.
 - `blood rewrite --pass explicit-visibility` — 9 files scanned, 0 changes.
 - `blood rewrite --pass leading-dot --apply` — applied to new enum variant references; check/test/lint still pass.
+- Source-only strict RepoBeagle scan of `79d33bf` snapshot (docs excluded, privacy skipped): YELLOW, 0 critical/high/medium, 1 low Coverage-low (10.0% source bytes inspected). Privacy-enabled scan: YELLOW, 0 critical/high, 4 low findings (pii-email example.test, data-retention, privacy-doc, Coverage-low).
 
 ## Host PQC status observed
 
