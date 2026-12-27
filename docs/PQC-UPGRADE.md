@@ -17,6 +17,8 @@
 - `BLOOD_TOOLCHAIN=0.0.24 blood lint` — 0 findings; `blood lint --dead` — 0 dead definitions.
 - `BLOOD_TOOLCHAIN=0.0.24 blood build openship.cli.main -o ./openship-safe` — built; binary smoke produced ML-DSA-65 signature (4412 base64 chars) and public key (2604 base64 chars), and record-only deploy succeeded.
 - `scripts/verify.sh` — check/test/lint/build/smoke/e2e all pass.
+- VulnHunter audit (2026-12-27): 4 confirmed Low findings fixed and verified (registry cadence overflow trap, rollback command validation bypass, wrapper shell-interpreter validation bypass, signed review payload newline ambiguity); report `openship-safe-blood_VULNHUNT_RESULTS_2026-12-27-155512/README.md`, summary `docs/VULNHUNTER-AUDIT.md`; gates phase 2/2b/3/4 PASS; all four exploit tests PASS.
+- Freefall CLI walkthrough (2026-12-27): `--capture-backend mss` with local `openai-compatible:qwen4-35b-q5` completed dry-run and live-mode runs; Freefall.app MCP `freefall_observe` remains blocked by missing Freefall.app Screen Recording/Accessibility permissions, while CLI `mss` capture fallback works.
 - `scripts/e2e.sh` — now asserts review JSON contains `ML-DSA-65` and a signature, checks `--pqc-host-key` missing-trust fail-closed exit 3, and tampers the stored review report to confirm deploy returns exit 3.
 - Real host check on Mac16 (`192.168.10.114:22222`) with a pinned ML-DSA trust entry and `--pqc-host-key` returned exit 3: `Unable to negotiate ... no matching host key type found. Their offer: ecdsa-sha2-nistp384,ssh-ed25519`. This confirms fail-closed PQC host-key enforcement against the current sshd config.
 - `blood rewrite --to 0.0.24 --from 0.0.23` — 9 files scanned, 0 migration changes.
