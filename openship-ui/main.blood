@@ -59,7 +59,7 @@ priv fn format_selected(registry: openship.core.AppRegistry) -> str {
     }
 }
 
-priv fn load_state() -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+priv fn load_state() -> State needs { std.sys.Fs, std.sys.Env } {
     let state_path: str = default_state_path()
     let registry: openship.core.AppRegistry = match openship.store.load_registry(state_path.clone()) {
         .Ok(r) => r,
@@ -83,7 +83,7 @@ priv fn run_cli_action(state: State, argv: Vec<str>) -> (str, u8) needs { std.sy
     }
 }
 
-priv fn refresh_state(move state: State) -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+priv fn refresh_state(move state: State) -> State needs { std.sys.Fs } {
     let registry: openship.core.AppRegistry = match openship.store.load_registry(state.state_path.clone()) {
         .Ok(r) => r,
         .Err(_) => openship.core.AppRegistry {},
