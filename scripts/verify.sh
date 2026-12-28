@@ -12,6 +12,7 @@ echo "== lint =="
 blood lint
 echo "== build =="
 blood build openship.cli.main -o ./openship-safe
+blood build openship.ui.main -o ./openship-ui-app
 echo "== smoke =="
 state=$(mktemp -d /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-smoke.XXXXXX)/apps.json
 ./openship-safe app list --state "$state" >/dev/null

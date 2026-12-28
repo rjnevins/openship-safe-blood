@@ -8,6 +8,7 @@ A fail-closed, local app-management CLI built in Blood (0.0.24 pre-alpha; origin
 - `openship-pqc` — OpenSSL 4.1 EVP FFI bindings for ML-DSA-65 key generation, signing, and verification.
 - `openship-store` — JSON persistence for the app register and deployment history.
 - `openship-cli` — CLI commands: `app list/show/register/review/deploy/rollback/health/logs`, `host verify`.
+- `openship-ui` — native Blood desktop app (`ui.run`) with an OpenShip Safe dashboard and CLI-backed actions; packaged as `/Applications/OpenShip Safe.app`.
 - `docs/` — Graphify and REA evidence from OpenShip v2.1.2, upstream Blood notes, PQC upgrade notes, and safety decisions.
 
 ## Commands
@@ -20,7 +21,11 @@ blood check
 blood test
 blood lint
 blood build openship.cli.main -o ./openship-safe
+blood build openship.ui.main -o ./openship-ui-app
+./scripts/package_app.sh
 ```
+
+Desktop app: `./scripts/package_app.sh` builds the Blood UI binary, generates `OpenShipSafe.icns`, and installs `/Applications/OpenShip Safe.app` (Info.plist, ad-hoc codesign). Launch it from Applications/Launchpad; the window shows registered apps, selected app detail, action buttons (Register FinHub, Review Green, Deploy Record, Rollback, Health Check, Host Verify), and command output.
 
 CLI usage:
 
@@ -60,6 +65,7 @@ Post-fix verification (2026-12-27):
 - `scripts/verify.sh` and `scripts/e2e.sh` pass.
 - VulnHunter audit: 4 confirmed Low findings fixed and verified (registry cadence overflow trap, rollback command validation bypass, wrapper shell-interpreter validation bypass, signed review payload newline ambiguity); report in `openship-safe-blood_VULNHUNT_RESULTS_2026-12-27-155512/README.md`, summary in `docs/VULNHUNTER-AUDIT.md`.
 - Freefall CLI walkthrough (2026-12-27): with terminal Screen Recording/Accessibility permissions OK, `--capture-backend auto` (screencapturekit) and local `openai-compatible:qwen4-35b-q5` (`FREEFALL_MAX_TOKENS=2048`) opened Terminal and ran OpenShip Safe commands: `app list --json` (`{"schema_version":1,"apps":[]}`), `app register finhub-rust`, `app review --verdict green` (ML-DSA-65 signature), `app deploy --record-only` (`recorded`), `app rollback` (`rolled_back`), `app register --health-url`, `app health` (`unhealthy`, curl error 7), `host verify` missing trust (exit 3 blocked), `app deploy --program git --arg status` (`succeeded`, exit 0, git status stdout), `app logs`, and `app show`. Final state file verified: active deployment `finhub-rust-3` succeeded, deployments recorded/rolled_back/succeeded, last health unhealthy, review Green ML-DSA-65. Freefall.app MCP `freefall_observe` still returns `no screen frame` because Freefall.app's recorded permissions show MISSING; CLI screencapturekit works with terminal permissions OK.
+- Native desktop app + Freefall GUI walkthrough (2026-12-28): `openship-ui` built with Blood `ui.run` and installed as `/Applications/OpenShip Safe.app` (Info.plist, icon, ad-hoc codesign). Freefall CLI (`screencapturekit`, local qwen4, `FREEFALL_MAX_TOKENS=4096`) captured the app window and clicked Register FinHub, Review Green, Deploy Record, Rollback, Health Check, and Host Verify. Verified state: `finhub-rust` registered with health URL `http://127.0.0.1:1/health`, review Green ML-DSA-65, deployments recorded/rolled_back/rolled_back with active `finhub-rust-4`, last health `unhealthy` curl error 7. Freefall.app MCP observe still reports `no screen frame` due Freefall.app recorded permissions MISSING; CLI screencapturekit works with terminal permissions OK.
 
 ## Caveats
 

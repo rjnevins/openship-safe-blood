@@ -4,6 +4,7 @@ Workspace {
         "openship-core",
         "openship-pqc",
         "openship-store",
-        "openship-cli"
+        "openship-cli",
+        "openship-ui"
     ]
 }

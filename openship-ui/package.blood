@@ -1,0 +1,15 @@
+/// `openship-ui`: native Blood desktop app for the OpenShip Safe local control plane.
+Package {
+    name: "openship-ui"
+    src: "."
+    entry: "openship.ui.main"
+    caps: [.Clock, .Random, .Stdio, .Process, .Fs, .Net, .Env, .Tty]
+    deps: [
+        Dep { name: "openship-core" }
+        Dep { name: "openship-store" }
+        Dep { name: "openship-pqc", allow_ffi: true }
+        Dep { name: "openship-cli" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+}

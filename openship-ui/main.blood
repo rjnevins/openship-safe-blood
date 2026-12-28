@@ -1,0 +1,240 @@
+/// Native OpenShip Safe desktop dashboard: a Blood-built macOS app window over the local control plane.
+namespace openship.ui
+
+@derive(Copy, Eq)
+enum Msg {
+    Refresh,
+    RegisterDemo,
+    ReviewGreen,
+    DeployRecord,
+    Rollback,
+    HealthCheck,
+    HostVerify,
+    Quit,
+}
+
+struct State {
+    state_path: str,
+    apps_summary: str,
+    selected_summary: str,
+    output: str,
+    last_code: u8 = 0u8,
+    refreshed: u64 = 0u64,
+}
+
+priv fn default_state_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => std.path.join(home.clone(), ".local/share/openship-safe/apps.json"),
+        .None => "apps.json".clone(),
+    }
+}
+
+priv fn format_registry(registry: openship.core.AppRegistry) -> str {
+    if registry.apps.is_empty() {
+        return "No apps registered yet.\nUse Register FinHub to create the demo app.".clone()
+    }
+    let out: str = ""
+    for app in registry.apps {
+        let verdict: str = match app.last_review_verdict {
+            .Some(v) => openship.core.Verdict.label(v),
+            .None => "none".clone(),
+        }
+        out.push("${app.id.clone()} · ${app.name.clone()} · ${app.language.clone()} · ${openship.core.AppStatus.label(app.status)} · review ${verdict.clone()} · active deploy ${app.active_deployment_id.clone()}\n")
+    }
+    out
+}
+
+priv fn format_selected(registry: openship.core.AppRegistry) -> str {
+    let target: str = "finhub-rust".clone()
+    match openship.store.find_app(registry.clone(), target.clone()) {
+        .Some(app) => {
+            let verdict: str = match app.last_review_verdict {
+                .Some(v) => openship.core.Verdict.label(v),
+                .None => "none".clone(),
+            }
+            let sig_alg: str = if app.last_review_signature_alg.is_empty() { "unsigned".clone() } else { app.last_review_signature_alg.clone() }
+            "id: ${app.id.clone()}\nname: ${app.name.clone()}\nlanguage: ${app.language.clone()}\nsource: ${app.source_path.clone()}\nrevision: ${app.revision.clone()}\nreview: ${verdict.clone()} (${sig_alg.clone()})\nnext review: ${app.next_review_date.clone()}\nactive deployment: ${app.active_deployment_id.clone()}\ndeployments: ${app.deployments.len()}\nlast health: ${app.last_health_status.clone()} (${app.last_health_code})\nfindings: ${std.text.join(app.findings.clone(), "; ")}".clone()
+        },
+        .None => "finhub-rust is not registered yet.".clone(),
+    }
+}
+
+priv fn load_state() -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let state_path: str = default_state_path()
+    let registry: openship.core.AppRegistry = match openship.store.load_registry(state_path.clone()) {
+        .Ok(r) => r,
+        .Err(_) => openship.core.AppRegistry {},
+    }
+    State {
+        state_path,
+        apps_summary: format_registry(registry.clone()),
+        selected_summary: format_selected(registry),
+        output: "Ready.".clone(),
+        last_code: 0u8,
+        refreshed: 0u64,
+    }
+}
+
+priv fn run_cli_action(state: State, argv: Vec<str>) -> (str, u8) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, openship.pqc.PqcNative } {
+    let res: std.Result<(u8, str), openship.cli.CliError> = openship.cli.run_cli(argv.clone())
+    match res {
+        .Ok(pair) => (pair.1.clone(), pair.0),
+        .Err(e) => (openship.cli.CliError.message(e.clone()), openship.cli.CliError.exit_code(e.clone())),
+    }
+}
+
+priv fn refresh_state(move state: State) -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let registry: openship.core.AppRegistry = match openship.store.load_registry(state.state_path.clone()) {
+        .Ok(r) => r,
+        .Err(_) => openship.core.AppRegistry {},
+    }
+    State {
+        apps_summary: format_registry(registry.clone()),
+        selected_summary: format_selected(registry),
+        refreshed: state.refreshed + 1u64,
+        ..state
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
+        v.row("header", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            let title_st = v.style(ui.Style.plain().with_font(ui.Font.sized(24.0, ui.FACE_BOLD)).with_color(t.text))
+            v.text("title", "OpenShip Safe", title_st)
+            ui.kit.badge(mut v, "status", "Local control plane", .Ok, .Dark)
+            v.space()
+            ui.kit.button(mut v, "refresh", "Refresh", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.Refresh)
+            ui.kit.button(mut v, "quit", "Quit", ui.kit.ButtonStyle { kind: .Ghost }, .Dark, Msg.Quit)
+        }
+        ui.kit.divider_h(mut v, "divider", .Dark)
+        let muted_st = v.style(ui.Style.plain().with_font(ui.Font.sized(13.0, ui.FACE_MEDIUM)).with_color(t.muted))
+        v.text("state-path", "State: ${s.state_path}", muted_st)
+        ui.kit.card_titled(mut v, "apps", "Registered apps", "Local registry from the control plane", .Elevated, .Dark) { mut v =>
+            v.text("apps", s.apps_summary, ui.StyleId.none())
+        }
+        ui.kit.card_titled(mut v, "selected", "Selected app", "finhub-rust detail", .Elevated, .Dark) { mut v =>
+            v.text("selected", s.selected_summary, ui.StyleId.none())
+        }
+        ui.kit.card_titled(mut v, "actions", "Actions", "Run OpenShip Safe commands", .Outlined, .Dark) { mut v =>
+            v.row("action-row-1", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                ui.kit.button(mut v, "register", "Register FinHub", ui.kit.ButtonStyle { kind: .Primary }, .Dark, Msg.RegisterDemo)
+                ui.kit.button(mut v, "review", "Review Green", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.ReviewGreen)
+                ui.kit.button(mut v, "deploy", "Deploy Record", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.DeployRecord)
+            }
+            v.row("action-row-2", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                ui.kit.button(mut v, "rollback", "Rollback", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.Rollback)
+                ui.kit.button(mut v, "health", "Health Check", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.HealthCheck)
+                ui.kit.button(mut v, "host", "Host Verify", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.HostVerify)
+            }
+        }
+        ui.kit.card_titled(mut v, "output", "Command output", "Last action result", .Elevated, .Dark) { mut v =>
+            v.text("output", s.output, ui.StyleId.none())
+        }
+        let refresh_st = v.style(ui.Style.plain().with_font(ui.Font.sized(12.0, ui.FACE_REGULAR)).with_color(t.muted))
+        v.text("refresh", "Refresh count: ${s.refreshed} · Last exit code: ${s.last_code}", refresh_st)
+    }
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, openship.pqc.PqcNative } {
+    match move msg {
+        Msg.Refresh => {
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.RegisterDemo => {
+            let argv: Vec<str> = [
+                "app", "register", "finhub-rust",
+                "--name", "FinHub",
+                "--language", "rust",
+                "--source", "/Users/rj/Projects/finhub",
+                "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+                "--health-url", "http://127.0.0.1:1/health",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.ReviewGreen => {
+            let argv: Vec<str> = [
+                "app", "review", "finhub-rust",
+                "--date", "2026-12-22",
+                "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+                "--verdict", "green",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.DeployRecord => {
+            let argv: Vec<str> = [
+                "app", "deploy", "finhub-rust",
+                "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+                "--record-only",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.Rollback => {
+            let argv: Vec<str> = [
+                "app", "rollback", "finhub-rust",
+                "--deployment", "finhub-rust-1-e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.HealthCheck => {
+            let argv: Vec<str> = [
+                "app", "health", "finhub-rust",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+            let next: State = refresh_state(move s.clone())
+            s = next
+        },
+        Msg.HostVerify => {
+            let argv: Vec<str> = [
+                "host", "verify",
+                "--host", "server.example.test",
+                "--user", "root",
+                "--trust-file", "/tmp/openship-freefall-missing",
+                "--state", s.state_path.clone(),
+                "--json",
+            ]
+            let (out, code) = run_cli_action(s.clone(), argv)
+            s.output = out
+            s.last_code = code
+        },
+        Msg.Quit => cmds.quit(),
+    }
+    move cmds
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { ui.WindowHost, openship.pqc.PqcNative } {
+        let state: State = load_state()
+        ui.run("OpenShip Safe", 900.0, 640.0, move state, draw, on)
+    }
+}
