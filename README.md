@@ -27,7 +27,7 @@ blood build openship.ui.main -o ./openship-ui-app
 ./scripts/package_app.sh
 ```
 
-Desktop app: `./scripts/package_app.sh` builds the Blood UI binary, generates `OpenShipSafe.icns`, and installs `/Applications/OpenShip Safe.app` (Info.plist, ad-hoc codesign). Launch it from Applications/Launchpad; the window shows registered apps, selected app detail, action buttons (Register FinHub, Review Green, Deploy Record, Rollback, Health Check, Host Verify), and command output.
+Desktop app: `./scripts/package_app.sh` builds the Blood UI binary, generates `OpenShipSafe.icns`, and installs `/Applications/OpenShip Safe.app` (Info.plist, ad-hoc codesign). Launch it from Applications/Launchpad; the window shows a clickable registered-apps list, selected app detail, and action buttons (Register FinHub Demo, Review Selected Green, Deploy Selected Record, Rollback Selected, Health Check Selected, Host Verify) that run OpenShip Safe commands on the selected app, plus command output.
 
 CLI usage:
 
@@ -58,6 +58,19 @@ Default state file: `~/.local/share/openship-safe/apps.json` (override with `--s
 4. **Retained rollback.** Successful/recorded deployments retain their command/revision. Rollback restores a retained release; a failed rollback leaves the current active deployment intact.
 5. **Atomic local state.** Registry writes go through `std.sys.write_text` (atomic replacement) and decode failures fail closed.
 
+## Registered apps
+
+The local registry (`~/.local/share/openship-safe/apps.json`) tracks these apps for the desktop dashboard:
+
+| App ID | Name | Language | Revision | Review | Active deployment | Health URL |
+|---|---|---|---|---|---|---|
+| `openship` | OpenShip Safe | blood | `2d6cd9d896b141530eaccd6f7d6372f185a87aaf` | Green, ML-DSA-65 | `openship-1-2d6cd9d…` | none |
+| `openbot-blood` | OpenBot Blood | blood | `b138bf808fdabf37ea326e8d88097bcdb5a460223214919791cbee64ae72f961` | Green, ML-DSA-65 | `openbot-blood-3-b138bf80…` | none |
+| `openbot-mobile` | OpenBot Mobile | swift | `6dcc2ddefc0533e6af2ef1710c50b7bbdb7a5738090926f045352997c60e2f47` | Green, ML-DSA-65 | `openbot-mobile-1-6dcc2dde…` | none |
+| `finhub-blood` | FinHub Blood | blood | `2cb2b971f7fbf94a5ec5fd3393e53032b4d5d26d34c83f16ff391cf23c35209f` | Green, ML-DSA-65 | `finhub-blood-1-2cb2b971…` | `http://127.0.0.1:8791/healthz` |
+
+The existing `finhub-rust` demo app remains registered. Revisions for the non-git repos are SHA-256 source-snapshot digests; `openship` uses the git commit SHA. The desktop UI selects any registered app and runs review/deploy/rollback/health actions against it.
+
 ## Verification
 
 `scripts/verify.sh` runs `blood check`, `blood test`, `blood lint`, builds the binary, smoke-tests it against a temporary state file, and runs `scripts/e2e.sh` end-to-end checks (JSON output, ML-DSA-65 review signature, review gate, deploy/rollback, failed deploy/logs, health, host trust fail-closed, PQC host-key flag fail-closed, option-injection rejection, shell-program rejection, tampered-signature deploy rejection).
@@ -68,6 +81,7 @@ Post-fix verification (2026-12-27):
 - VulnHunter audit: 4 confirmed Low findings fixed and verified (registry cadence overflow trap, rollback command validation bypass, wrapper shell-interpreter validation bypass, signed review payload newline ambiguity); report in `openship-safe-blood_VULNHUNT_RESULTS_2026-12-27-155512/README.md`, summary in `docs/VULNHUNTER-AUDIT.md`.
 - Freefall CLI walkthrough (2026-12-27): with terminal Screen Recording/Accessibility permissions OK, `--capture-backend auto` (screencapturekit) and local `openai-compatible:qwen4-35b-q5` (`FREEFALL_MAX_TOKENS=2048`) opened Terminal and ran OpenShip Safe commands: `app list --json` (`{"schema_version":1,"apps":[]}`), `app register finhub-rust`, `app review --verdict green` (ML-DSA-65 signature), `app deploy --record-only` (`recorded`), `app rollback` (`rolled_back`), `app register --health-url`, `app health` (`unhealthy`, curl error 7), `host verify` missing trust (exit 3 blocked), `app deploy --program git --arg status` (`succeeded`, exit 0, git status stdout), `app logs`, and `app show`. Final state file verified: active deployment `finhub-rust-3` succeeded, deployments recorded/rolled_back/succeeded, last health unhealthy, review Green ML-DSA-65. Freefall.app permissions are granted; MCP `freefall_observe` returns frames (readiness.json is stale false, live observe works); CLI screencapturekit also works.
 - Native desktop app + Freefall GUI walkthrough (2026-12-28): `openship-ui` built with Blood `ui.run` and installed as `/Applications/OpenShip Safe.app` (Info.plist, icon, ad-hoc codesign). Freefall CLI (`screencapturekit`, local qwen4, `FREEFALL_MAX_TOKENS=4096`) captured the app window and clicked Register FinHub, Review Green, Deploy Record, Rollback, Health Check, and Host Verify. Verified state: `finhub-rust` registered with health URL `http://127.0.0.1:1/health`, review Green ML-DSA-65, deployments recorded/rolled_back/rolled_back with active `finhub-rust-4`, last health `unhealthy` curl error 7. Freefall.app permissions are granted; MCP `freefall_observe` returns frames (readiness.json is stale false, live observe works); CLI screencapturekit also works.
+- Registry + generic desktop UI (2026-12-29): registered `openship`, `openbot-blood`, `openbot-mobile`, and `finhub-blood` with green ML-DSA-65 reviews and active deployments. `openship-ui` updated to render a clickable registered-apps list and run review/deploy/rollback/health on the selected app. `scripts/verify.sh` passed (check, 57 tests, lint 0, CLI/UI builds, smoke, e2e). Freefall MCP `freefall_observe` returned frames; accessibility-tree verification confirmed all four apps and generic actions render. UI presses verified selection of OpenBot Blood and FinHub Blood, Review Selected Green, Deploy Selected Record, Rollback Selected, and Health Check Selected; FinHub Blood health returned healthy HTTP 200. OpenBot Blood health check returned "no health URL" (no HTTP health route); OpenBot Mobile and OpenShip Safe have no HTTP health endpoint.
 
 ## License
 

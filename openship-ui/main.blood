@@ -4,6 +4,7 @@ namespace openship.ui
 @derive(Copy, Eq)
 enum Msg {
     Refresh,
+    SelectApp(u64),
     RegisterDemo,
     ReviewGreen,
     DeployRecord,
@@ -15,8 +16,10 @@ enum Msg {
 
 struct State {
     state_path: str,
+    apps: Vec<openship.core.AppEntry> = [],
     apps_summary: str,
     selected_summary: str,
+    selected_id: str = "",
     output: str,
     last_code: u8 = 0u8,
     refreshed: u64 = 0u64,
@@ -44,9 +47,18 @@ priv fn format_registry(registry: openship.core.AppRegistry) -> str {
     out
 }
 
-priv fn format_selected(registry: openship.core.AppRegistry) -> str {
-    let target: str = "finhub-rust".clone()
-    match openship.store.find_app(registry.clone(), target.clone()) {
+priv fn default_selected_id(registry: openship.core.AppRegistry) -> str {
+    match openship.store.find_app(registry.clone(), "openship".clone()) {
+        .Some(app) => app.id.clone(),
+        .None => if registry.apps.len() > 0u64 { registry.apps[0].id.clone() } else { "".clone() },
+    }
+}
+
+priv fn format_selected(registry: openship.core.AppRegistry, selected_id: str) -> str {
+    if selected_id.is_empty() {
+        return "No app selected.".clone()
+    }
+    match openship.store.find_app(registry.clone(), selected_id.clone()) {
         .Some(app) => {
             let verdict: str = match app.last_review_verdict {
                 .Some(v) => openship.core.Verdict.label(v),
@@ -55,8 +67,22 @@ priv fn format_selected(registry: openship.core.AppRegistry) -> str {
             let sig_alg: str = if app.last_review_signature_alg.is_empty() { "unsigned".clone() } else { app.last_review_signature_alg.clone() }
             "id: ${app.id.clone()}\nname: ${app.name.clone()}\nlanguage: ${app.language.clone()}\nsource: ${app.source_path.clone()}\nrevision: ${app.revision.clone()}\nreview: ${verdict.clone()} (${sig_alg.clone()})\nnext review: ${app.next_review_date.clone()}\nactive deployment: ${app.active_deployment_id.clone()}\ndeployments: ${app.deployments.len()}\nlast health: ${app.last_health_status.clone()} (${app.last_health_code})\nfindings: ${std.text.join(app.findings.clone(), "; ")}".clone()
         },
-        .None => "finhub-rust is not registered yet.".clone(),
+        .None => "Selected app is not registered.".clone(),
     }
+}
+
+priv fn selected_app(s: State) -> Option<openship.core.AppEntry> {
+    for i in 0..s.apps.len() {
+        let app: openship.core.AppEntry = s.apps[i].clone()
+        if app.id == s.selected_id { return .Some(app) }
+    }
+    .None
+}
+
+priv fn today_date() -> str needs { std.sys.Clock } {
+    let now: str = std.time.format_rfc3339(std.sys.Clock.wall())
+    let parts: Vec<str> = now.split("T")
+    if parts.len() > 0u64 { parts[0].clone() } else { now.clone() }
 }
 
 priv fn load_state() -> State needs { std.sys.Fs, std.sys.Env } {
@@ -65,10 +91,14 @@ priv fn load_state() -> State needs { std.sys.Fs, std.sys.Env } {
         .Ok(r) => r,
         .Err(_) => openship.core.AppRegistry {},
     }
+    let apps: Vec<openship.core.AppEntry> = registry.apps.clone()
+    let selected_id: str = default_selected_id(registry.clone())
     State {
         state_path,
+        apps,
         apps_summary: format_registry(registry.clone()),
-        selected_summary: format_selected(registry),
+        selected_summary: format_selected(registry, selected_id.clone()),
+        selected_id,
         output: "Ready.".clone(),
         last_code: 0u8,
         refreshed: 0u64,
@@ -88,9 +118,16 @@ priv fn refresh_state(move state: State) -> State needs { std.sys.Fs } {
         .Ok(r) => r,
         .Err(_) => openship.core.AppRegistry {},
     }
+    let apps: Vec<openship.core.AppEntry> = registry.apps.clone()
+    let selected_id: str = match openship.store.find_app(registry.clone(), state.selected_id.clone()) {
+        .Some(_) => state.selected_id.clone(),
+        .None => default_selected_id(registry.clone()),
+    }
     State {
+        apps,
         apps_summary: format_registry(registry.clone()),
-        selected_summary: format_selected(registry),
+        selected_summary: format_selected(registry, selected_id.clone()),
+        selected_id,
         refreshed: state.refreshed + 1u64,
         ..state
     }
@@ -111,21 +148,43 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         ui.kit.divider_h(mut v, "divider", .Dark)
         let muted_st = v.style(ui.Style.plain().with_font(ui.Font.sized(13.0, ui.FACE_MEDIUM)).with_color(t.muted))
         v.text("state-path", "State: ${s.state_path}", muted_st)
-        ui.kit.card_titled(mut v, "apps", "Registered apps", "Local registry from the control plane", .Elevated, .Dark) { mut v =>
-            v.text("apps", s.apps_summary, ui.StyleId.none())
+        ui.kit.card_titled(mut v, "apps", "Registered apps", "Click an app to select it", .Elevated, .Dark) { mut v =>
+            if s.apps.len() == 0u64 {
+                v.text("apps-empty", "No apps registered yet.", muted_st)
+            } else {
+                v.scroll("apps-list", ui.Box { h: .Fixed { pt: 200.0 }, gap: 2.0 }) { mut v =>
+                    for i in 0..s.apps.len() {
+                        let app: openship.core.AppEntry = s.apps[i].clone()
+                        let row_st = v.style(ui.Style { bg: .Some(if app.id == s.selected_id { t.border } else { ui.Color.clear() }), hover_bg: .Some(t.border.with_alpha(0.6)), radius: 7.0, pad: ui.Insets.xy(10.0, 4.0) })
+                        v.row_ix(i, ui.Box { h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                            v.on_click(Msg.SelectApp(i))
+                            v.col("app-text", ui.Box { h: .Hug, gap: 1.0 }) { mut v =>
+                                v.text("app-name", app.name.clone(), v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(t.text) }))
+                                v.text("app-meta", "${app.id.clone()} · ${app.language.clone()} · ${openship.core.AppStatus.label(app.status)}", muted_st)
+                            }
+                            v.space()
+                            let verdict: str = match app.last_review_verdict {
+                                .Some(rv) => openship.core.Verdict.label(rv),
+                                .None => "none".clone(),
+                            }
+                            ui.kit.badge(mut v, "review", verdict.clone(), .Neutral, .Dark)
+                        }
+                    }
+                }
+            }
         }
-        ui.kit.card_titled(mut v, "selected", "Selected app", "finhub-rust detail", .Elevated, .Dark) { mut v =>
+        ui.kit.card_titled(mut v, "selected", "Selected app", "Detail for the selected app", .Elevated, .Dark) { mut v =>
             v.text("selected", s.selected_summary, ui.StyleId.none())
         }
-        ui.kit.card_titled(mut v, "actions", "Actions", "Run OpenShip Safe commands", .Outlined, .Dark) { mut v =>
+        ui.kit.card_titled(mut v, "actions", "Actions", "Run OpenShip Safe commands on the selected app", .Outlined, .Dark) { mut v =>
             v.row("action-row-1", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                ui.kit.button(mut v, "register", "Register FinHub", ui.kit.ButtonStyle { kind: .Primary }, .Dark, Msg.RegisterDemo)
-                ui.kit.button(mut v, "review", "Review Green", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.ReviewGreen)
-                ui.kit.button(mut v, "deploy", "Deploy Record", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.DeployRecord)
+                ui.kit.button(mut v, "register", "Register FinHub Demo", ui.kit.ButtonStyle { kind: .Primary }, .Dark, Msg.RegisterDemo)
+                ui.kit.button(mut v, "review", "Review Selected Green", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.ReviewGreen)
+                ui.kit.button(mut v, "deploy", "Deploy Selected Record", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.DeployRecord)
             }
             v.row("action-row-2", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                ui.kit.button(mut v, "rollback", "Rollback", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.Rollback)
-                ui.kit.button(mut v, "health", "Health Check", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.HealthCheck)
+                ui.kit.button(mut v, "rollback", "Rollback Selected", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.Rollback)
+                ui.kit.button(mut v, "health", "Health Check Selected", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.HealthCheck)
                 ui.kit.button(mut v, "host", "Host Verify", ui.kit.ButtonStyle { kind: .Secondary }, .Dark, Msg.HostVerify)
             }
         }
@@ -142,6 +201,14 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         Msg.Refresh => {
             let next: State = refresh_state(move s.clone())
             s = next
+        },
+        Msg.SelectApp(i) => {
+            if i < s.apps.len() {
+                let app: openship.core.AppEntry = s.apps[i].clone()
+                s.selected_id = app.id.clone()
+                let next: State = refresh_state(move s.clone())
+                s = next
+            }
         },
         Msg.RegisterDemo => {
             let argv: Vec<str> = [
@@ -161,58 +228,96 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s = next
         },
         Msg.ReviewGreen => {
-            let argv: Vec<str> = [
-                "app", "review", "finhub-rust",
-                "--date", "2026-12-22",
-                "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
-                "--verdict", "green",
-                "--state", s.state_path.clone(),
-                "--json",
-            ]
-            let (out, code) = run_cli_action(s.clone(), argv)
-            s.output = out
-            s.last_code = code
-            let next: State = refresh_state(move s.clone())
-            s = next
+            match selected_app(s.clone()) {
+                .None => {
+                    s.output = "No app selected.".clone()
+                    s.last_code = 2u8
+                },
+                .Some(app) => {
+                    let date: str = today_date()
+                    let argv: Vec<str> = [
+                        "app", "review", app.id.clone(),
+                        "--date", date.clone(),
+                        "--revision", app.revision.clone(),
+                        "--verdict", "green",
+                        "--state", s.state_path.clone(),
+                        "--json",
+                    ]
+                    let (out, code) = run_cli_action(s.clone(), argv)
+                    s.output = out
+                    s.last_code = code
+                    let next: State = refresh_state(move s.clone())
+                    s = next
+                },
+            }
         },
         Msg.DeployRecord => {
-            let argv: Vec<str> = [
-                "app", "deploy", "finhub-rust",
-                "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
-                "--record-only",
-                "--state", s.state_path.clone(),
-                "--json",
-            ]
-            let (out, code) = run_cli_action(s.clone(), argv)
-            s.output = out
-            s.last_code = code
-            let next: State = refresh_state(move s.clone())
-            s = next
+            match selected_app(s.clone()) {
+                .None => {
+                    s.output = "No app selected.".clone()
+                    s.last_code = 2u8
+                },
+                .Some(app) => {
+                    let argv: Vec<str> = [
+                        "app", "deploy", app.id.clone(),
+                        "--revision", app.revision.clone(),
+                        "--record-only",
+                        "--state", s.state_path.clone(),
+                        "--json",
+                    ]
+                    let (out, code) = run_cli_action(s.clone(), argv)
+                    s.output = out
+                    s.last_code = code
+                    let next: State = refresh_state(move s.clone())
+                    s = next
+                },
+            }
         },
         Msg.Rollback => {
-            let argv: Vec<str> = [
-                "app", "rollback", "finhub-rust",
-                "--deployment", "finhub-rust-1-e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
-                "--state", s.state_path.clone(),
-                "--json",
-            ]
-            let (out, code) = run_cli_action(s.clone(), argv)
-            s.output = out
-            s.last_code = code
-            let next: State = refresh_state(move s.clone())
-            s = next
+            match selected_app(s.clone()) {
+                .None => {
+                    s.output = "No app selected.".clone()
+                    s.last_code = 2u8
+                },
+                .Some(app) => {
+                    if app.active_deployment_id.is_empty() {
+                        s.output = "No active deployment to roll back.".clone()
+                        s.last_code = 3u8
+                    } else {
+                        let argv: Vec<str> = [
+                            "app", "rollback", app.id.clone(),
+                            "--deployment", app.active_deployment_id.clone(),
+                            "--state", s.state_path.clone(),
+                            "--json",
+                        ]
+                        let (out, code) = run_cli_action(s.clone(), argv)
+                        s.output = out
+                        s.last_code = code
+                        let next: State = refresh_state(move s.clone())
+                        s = next
+                    }
+                },
+            }
         },
         Msg.HealthCheck => {
-            let argv: Vec<str> = [
-                "app", "health", "finhub-rust",
-                "--state", s.state_path.clone(),
-                "--json",
-            ]
-            let (out, code) = run_cli_action(s.clone(), argv)
-            s.output = out
-            s.last_code = code
-            let next: State = refresh_state(move s.clone())
-            s = next
+            match selected_app(s.clone()) {
+                .None => {
+                    s.output = "No app selected.".clone()
+                    s.last_code = 2u8
+                },
+                .Some(app) => {
+                    let argv: Vec<str> = [
+                        "app", "health", app.id.clone(),
+                        "--state", s.state_path.clone(),
+                        "--json",
+                    ]
+                    let (out, code) = run_cli_action(s.clone(), argv)
+                    s.output = out
+                    s.last_code = code
+                    let next: State = refresh_state(move s.clone())
+                    s = next
+                },
+            }
         },
         Msg.HostVerify => {
             let argv: Vec<str> = [
