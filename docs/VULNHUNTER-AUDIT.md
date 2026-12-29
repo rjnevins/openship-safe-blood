@@ -54,9 +54,8 @@ PoCs, executable exploit tests).
   - Final state file `/tmp/openship-freefall/apps.json`: active deployment
     `finhub-rust-3-e124343a2e737d1363f42a3bee4fb1aa1ee99abc` (`succeeded`, git status exit 0),
     deployments recorded/rolled_back/succeeded, last health `unhealthy`, review Green ML-DSA-65.
-  - Freefall.app MCP `freefall_observe` still returns `no screen frame` because Freefall.app's
-    recorded permissions show Screen Recording/Accessibility MISSING; CLI screencapturekit works
-    with terminal permissions OK.
+  - Freefall.app permissions are granted; MCP `freefall_observe` returns frames (readiness.json is
+    stale false, live observe works); CLI screencapturekit also works.
 
 ## Code-quality notes (not confirmed vulnerabilities)
 
