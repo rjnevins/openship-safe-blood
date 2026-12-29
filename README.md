@@ -1,5 +1,7 @@
 # OpenShip Safe — Blood app control plane
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 A fail-closed, local app-management CLI built in Blood (0.0.24 pre-alpha; originally built on 0.0.19). It is a safe replacement for the OpenShip v2.1.2 paths that were held after review: it does not mutate the operator's default SSH `known_hosts`, does not use a Docker socket, does not run shell deploy commands, and does not depend on the vulnerable JS dependency chain. Post-quantum update: review records are signed with ML-DSA-65 through OpenSSL 4.1 EVP, and host verification enforces hybrid ML-KEM SSH key exchange.
 
 ## Layout
@@ -67,6 +69,16 @@ Post-fix verification (2026-12-27):
 - Freefall CLI walkthrough (2026-12-27): with terminal Screen Recording/Accessibility permissions OK, `--capture-backend auto` (screencapturekit) and local `openai-compatible:qwen4-35b-q5` (`FREEFALL_MAX_TOKENS=2048`) opened Terminal and ran OpenShip Safe commands: `app list --json` (`{"schema_version":1,"apps":[]}`), `app register finhub-rust`, `app review --verdict green` (ML-DSA-65 signature), `app deploy --record-only` (`recorded`), `app rollback` (`rolled_back`), `app register --health-url`, `app health` (`unhealthy`, curl error 7), `host verify` missing trust (exit 3 blocked), `app deploy --program git --arg status` (`succeeded`, exit 0, git status stdout), `app logs`, and `app show`. Final state file verified: active deployment `finhub-rust-3` succeeded, deployments recorded/rolled_back/succeeded, last health unhealthy, review Green ML-DSA-65. Freefall.app permissions are granted; MCP `freefall_observe` returns frames (readiness.json is stale false, live observe works); CLI screencapturekit also works.
 - Native desktop app + Freefall GUI walkthrough (2026-12-28): `openship-ui` built with Blood `ui.run` and installed as `/Applications/OpenShip Safe.app` (Info.plist, icon, ad-hoc codesign). Freefall CLI (`screencapturekit`, local qwen4, `FREEFALL_MAX_TOKENS=4096`) captured the app window and clicked Register FinHub, Review Green, Deploy Record, Rollback, Health Check, and Host Verify. Verified state: `finhub-rust` registered with health URL `http://127.0.0.1:1/health`, review Green ML-DSA-65, deployments recorded/rolled_back/rolled_back with active `finhub-rust-4`, last health `unhealthy` curl error 7. Freefall.app permissions are granted; MCP `freefall_observe` returns frames (readiness.json is stale false, live observe works); CLI screencapturekit also works.
 
+## License
+
+OpenShip Safe is licensed under **MIT + No Capture License (MITNC-1.1)** — a source-available license (not OSI Open Source) that grants MIT-style use, copy, modify, merge, publish, distribute, sublicense, and sell rights to non-Excluded parties while reserving text-and-data-mining rights against AI labs that impose asymmetric research restrictions or VIP gating. The full license text is in [`LICENSE`](LICENSE) with the project copyright notice `Copyright (c) 2026 Precision AI Labs LLC`. SPDX identifier: `LicenseRef-MITNC-1.1`.
+
+## Privacy and secret audit
+
+- No passwords, API keys, tokens, bearer credentials, private keys, `.env*` files, or email addresses are stored in the app source, docs, scripts, or packaged app bundle.
+- Personal machine paths and usernames were removed from source, tests, scripts, and the desktop UI. Fixtures now use generic `/workspace/finhub` and `/home/user` paths; the app resolves its state path from `$HOME` at runtime rather than embedding a user path.
+- Copyright attribution uses the company notice `Precision AI Labs LLC` rather than a personal name.
+
 ## Caveats
 
 - Blood 0.0.24 is pre-alpha; crypto/TLS APIs are unaudited. This tool delegates health checks to system `curl` and host verification to system `ssh`, and does not implement its own TLS stack. ML-DSA-65 signatures come from OpenSSL 4.1 EVP through a narrow FFI shim (`openship-pqc`), not from Blood's unaudited `std.crypto`.
@@ -74,4 +86,4 @@ Post-fix verification (2026-12-27):
 - `std.Map` is unseeded; CLI flag maps are local and bounded, not exposed to untrusted network input.
 - Graphify's AST extractor has no Blood language rules, so the Graphify evidence in `docs/` is from OpenShip's TypeScript source, not this Blood project.
 - Upstream check (2026-12-26): latest release is `v0.0.24`. The app compiles, tests (51), lints, and builds under 0.0.24; `blood rewrite --to 0.0.24 --from 0.0.23` found no migration changes. App updates applied: explicit `priv` helpers, `leading-dot` rewrite pass, and scripts/docs target 0.0.24. See `docs/BLOOD-UPSTREAM-0.0.24.md`.
-- PQC update (2026-12-27): `openship-pqc` FFI package added; review records signed with ML-DSA-65 and deploy gate verifies signature; host verify enforces hybrid ML-KEM KEX and optional ML-DSA host key. Current mac16/mac48 sshd configs offer classical host keys (ecdsa-sha2-nistp384/ssh-ed25519), so `--pqc-host-key` fails closed until those daemons offer `ssh-mldsa44-ed25519`. See `docs/PQC-UPGRADE.md`.
+- PQC update (2026-12-27): `openship-pqc` FFI package added; review records signed with ML-DSA-65 and deploy gate verifies signature; host verify enforces hybrid ML-KEM KEX and optional ML-DSA host key. Current test-host sshd configs offer classical host keys (ecdsa-sha2-nistp384/ssh-ed25519), so `--pqc-host-key` fails closed until those daemons offer `ssh-mldsa44-ed25519`. See `docs/PQC-UPGRADE.md`.

@@ -7,7 +7,7 @@
 **Model**: maya-deepseek
 **Models**: orchestrator=maya-deepseek; phase1=maya-deepseek; phase2=maya-deepseek; phase2b=maya-deepseek; phase3=maya-deepseek; advisor=none
 **Skills**: vulnhunt@unknown (source 273acba); vulnhunter-fix@unknown (source 273acba); vulnhunt-fix-verify@unknown (source 273acba)
-**Skills match source**: no (skills used directly from `/Users/rj/Projects/VulnHunter`; no installed catalog copy verified by `vh check-skills`)
+**Skills match source**: no (skills used directly from the VulnHunter repo checkout; no installed catalog copy verified by `vh check-skills`)
 **Inputs**: scaffold 0 / inventoried 70
 **Breadth gate**: NOT ENFORCED (scaffold 0 rows; no Blood pack matched)
 **Report gate**: PASS

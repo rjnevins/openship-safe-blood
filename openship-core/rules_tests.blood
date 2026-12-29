@@ -6,7 +6,7 @@ priv fn reviewed_app(verdict: Verdict) -> AppEntry {
         id: "finhub-rust",
         name: "FinHub (Rust)",
         language: "rust",
-        source_path: "/Users/rj/Projects/finhub",
+        source_path: "/workspace/finhub",
         revision: "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
         repo_url: "",
         deploy_target: "git-ci",
@@ -15,7 +15,7 @@ priv fn reviewed_app(verdict: Verdict) -> AppEntry {
         last_review_date: "2026-12-22",
         last_review_revision: "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
         last_review_verdict: .Some(verdict),
-        last_review_report: "/Users/rj/Projects/finhub/review-2026-12-22.md",
+        last_review_report: "/workspace/finhub/review-2026-12-22.md",
         next_review_date: "2027-01-21",
         findings: [],
         status: .Active,
@@ -118,15 +118,15 @@ test "review report and finding validation rejects line breaks" {
 }
 
 test "path validation rejects traversal segments" {
-    assert validate_path("/Users/rj/Projects/../secret").is_err()
-    assert validate_path("/Users/rj/Projects/finhub").is_ok()
+    assert validate_path("/workspace/../secret").is_err()
+    assert validate_path("/workspace/finhub").is_ok()
 }
 
 test "ssh destination validation rejects option injection" {
     assert validate_ssh_host("-oProxyCommand=id").is_err()
-    assert validate_ssh_host("root@example.test").is_err()
+    assert validate_ssh_host("root@invalid").is_err()
     assert validate_ssh_host("server.example.test").is_ok()
     assert validate_ssh_user("-oProxyCommand=id").is_err()
-    assert validate_ssh_user("root@example.test").is_err()
+    assert validate_ssh_user("root@invalid").is_err()
     assert validate_ssh_user("root").is_ok()
 }

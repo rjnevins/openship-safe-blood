@@ -6,6 +6,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-0.0.24}"
 bin=./openship-safe
 state=$(mktemp -d /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-e2e.XXXXXX)/apps.json
+source=$(mktemp -d /private/var/folders/66/_nk3hhy90fl7bzzf59b16n9h0000gn/T/opencode/openship-safe-e2e-source.XXXXXX)
+git -C "$source" init -q
 rev=e124343a2e737d1363f42a3bee4fb1aa1ee99abc
 
 expect_code() {
@@ -30,7 +32,7 @@ case "$json_list" in
 esac
 
 # Register, review, record-only deploy, command deploy, rollback.
-expect_code 0 "$bin" app register finhub-rust --name "FinHub (Rust)" --language rust --source /Users/rj/Projects/finhub --revision "$rev" --state "$state"
+expect_code 0 "$bin" app register finhub-rust --name "FinHub (Rust)" --language rust --source "$source" --revision "$rev" --state "$state"
 review_json=$("$bin" app review finhub-rust --date 2026-12-22 --revision "$rev" --verdict green --state "$state" --json)
 case "$review_json" in
   *'"last_review_signature_alg":"ML-DSA-65"'*) ;;
@@ -53,7 +55,7 @@ case "$logs" in
 esac
 
 # Health check against a closed local port -> unhealthy.
-expect_code 0 "$bin" app register finhub-rust --name "FinHub (Rust)" --language rust --source /Users/rj/Projects/finhub --revision "$rev" --health-url http://127.0.0.1:1/health --state "$state"
+expect_code 0 "$bin" app register finhub-rust --name "FinHub (Rust)" --language rust --source "$source" --revision "$rev" --health-url http://127.0.0.1:1/health --state "$state"
 expect_code 1 "$bin" app health finhub-rust --state "$state"
 
 # Host trust fail-closed and option injection rejection.

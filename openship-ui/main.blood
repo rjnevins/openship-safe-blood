@@ -148,7 +148,7 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
                 "app", "register", "finhub-rust",
                 "--name", "FinHub",
                 "--language", "rust",
-                "--source", "/Users/rj/Projects/finhub",
+                "--source", "/workspace/finhub",
                 "--revision", "e124343a2e737d1363f42a3bee4fb1aa1ee99abc",
                 "--health-url", "http://127.0.0.1:1/health",
                 "--state", s.state_path.clone(),
